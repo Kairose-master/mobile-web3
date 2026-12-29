@@ -1,16 +1,16 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { createServer, type Server } from "node:http";
-import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { createPublicClient, createWalletClient, defineChain, http, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { decodePaymentRequiredHeader, decodePaymentSignatureHeader, encodePaymentSignatureHeader } from "@x402/core/http";
 import type { PaymentPayload } from "@x402/core/types";
 import {
-  ERC7528_NATIVE_ASSET, ONE_OKRW_WEI, X402NativeFacilitator, X402ClientError, buildTransactionProofBinding, canonicalBindingBytes,
+  ERC7528_NATIVE_ASSET, ONE_OKRW_WEI, SqliteConsumptionStore, TP_ERR, X402NativeFacilitator, X402ClientError, transactionProofConsumptionKey, buildTransactionProofBinding, canonicalBindingBytes,
   createX402NativeClient, createX402NodeMiddleware, nativePaymentRequirements,
 } from "../index.js";
 
@@ -29,6 +29,8 @@ const freePort = () => new Promise<number>((res, rej) => {
 const canRun = existsSync(anvilBin) || anvilBin === "anvil";
 let anvil: ChildProcess | undefined;
 let server: Server | undefined;
+let storeDir = "";
+let store: SqliteConsumptionStore | undefined;
 
 describe.skipIf(!canRun)("anvil e2e: x402 v2 exact transaction-proof (native OKRW)", () => {
   const chain = defineChain({ id: 31337, name: "anvil", nativeCurrency: { name: "Testnet OKRW", symbol: "tOKRW", decimals: 18 }, rpcUrls: { default: { http: ["http://127.0.0.1"] } } });
@@ -47,7 +49,7 @@ describe.skipIf(!canRun)("anvil e2e: x402 v2 exact transaction-proof (native OKR
     await pc.waitForTransactionReceipt({ hash });
     const binding = buildTransactionProofBinding({ amount: PRICE, network: requirements.network, payTo: MERCHANT, payer: acct.address, transactionId: hash });
     const signature = await privateKeyToAccount(o.signKey ?? o.key).signMessage({ message: { raw: canonicalBindingBytes(binding) } });
-    const pp: PaymentPayload = { x402Version: 2, accepted: requirements, payload: { transactionId: hash, payer: acct.address, signature, requestHash: "" } };
+    const pp: PaymentPayload = { x402Version: 2, accepted: requirements, payload: { transactionId: hash, payer: acct.address, signature } };
     return { hash, header: encodePaymentSignatureHeader(pp) };
   }
 
@@ -59,7 +61,9 @@ describe.skipIf(!canRun)("anvil e2e: x402 v2 exact transaction-proof (native OKR
     let up = false;
     for (let i = 0; i < 100 && !up; i++) { try { await pc.getChainId(); up = true; } catch { await new Promise((r) => setTimeout(r, 100)); } }
     if (!up) throw new Error("anvil did not start");
-    const facilitator = new X402NativeFacilitator({ publicClient: pc, minConfirmations: 1 });
+    storeDir = mkdtempSync(join(tmpdir(), "x402-anvil-"));
+    store = new SqliteConsumptionStore(join(storeDir, "consumed.sqlite"));
+    const facilitator = new X402NativeFacilitator({ publicClient: pc, minConfirmations: 1, store });
     const paid = createX402NodeMiddleware({ facilitator, requirements })((_req, res, s) => {
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ quote: "1 OKRW = 1 KRW", paidTx: s.transaction }));
@@ -75,6 +79,8 @@ describe.skipIf(!canRun)("anvil e2e: x402 v2 exact transaction-proof (native OKR
   afterAll(async () => {
     await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
     anvil?.kill("SIGKILL");
+    store?.close();
+    if (storeDir) rmSync(storeDir, { recursive: true, force: true });
   });
 
   let paidHeader = "";
@@ -108,32 +114,42 @@ describe.skipIf(!canRun)("anvil e2e: x402 v2 exact transaction-proof (native OKR
   it("rejects replay of same PAYMENT-SIGNATURE and same txHash with a fresh signature", async () => {
     const r1 = await send(paidHeader);
     expect(r1.status).toBe(402);
-    expect((await r1.json()).error).toBe("transaction_already_consumed");
+    expect((await r1.json()).error).toBe(TP_ERR.duplicate);
     const fresh = await manualPayment({ key: PAYER_KEY, to: MERCHANT, value: PRICE, txHash: paidHash });
     const r2 = await send(fresh.header);
     expect(r2.status).toBe(402);
-    expect((await r2.json()).error).toBe("transaction_already_consumed");
+    expect((await r2.json()).error).toBe(TP_ERR.duplicate);
+  });
+
+  it("consumption is durable: a new facilitator on the same store file still rejects the paid tx", async () => {
+    const key = transactionProofConsumptionKey("eip155:31337", paidHash, MERCHANT, privateKeyToAccount(PAYER_KEY).address);
+    const reopened = new SqliteConsumptionStore(store!.path);
+    expect(reopened.has(key)).toBe(true);
+    const f2 = new X402NativeFacilitator({ publicClient: pc, store: reopened });
+    const r = await f2.settle(decodePaymentSignatureHeader(paidHeader), requirements);
+    expect(r.errorReason).toBe(TP_ERR.duplicate);
+    reopened.close();
   });
 
   it("rejects underpayment", async () => {
     const { header } = await manualPayment({ key: PAYER_KEY, to: MERCHANT, value: PRICE - 1n });
     const r = await send(header);
     expect(r.status).toBe(402);
-    expect((await r.json()).error).toBe("insufficient_amount");
+    expect((await r.json()).error).toBe(TP_ERR.insufficientAmount);
   });
 
   it("rejects wrong recipient", async () => {
     const { header } = await manualPayment({ key: PAYER_KEY, to: STRANGER, value: PRICE });
     const r = await send(header);
     expect(r.status).toBe(402);
-    expect((await r.json()).error).toBe("wrong_recipient");
+    expect((await r.json()).error).toBe(TP_ERR.transferMismatch);
   });
 
   it("rejects binding signed by a different key and tampered signature", async () => {
     const { header } = await manualPayment({ key: PAYER_KEY, to: MERCHANT, value: PRICE, signKey: OTHER_KEY });
     const r = await send(header);
     expect(r.status).toBe(402);
-    expect((await r.json()).error).toBe("invalid_binding_signature");
+    expect((await r.json()).error).toBe(TP_ERR.signature);
 
     const good = await manualPayment({ key: PAYER_KEY, to: MERCHANT, value: PRICE });
     const pp = decodePaymentSignatureHeader(good.header);
@@ -141,7 +157,7 @@ describe.skipIf(!canRun)("anvil e2e: x402 v2 exact transaction-proof (native OKR
     const tampered = sig.slice(0, 10) + (sig[10] === "a" ? "b" : "a") + sig.slice(11);
     const r2 = await send(encodePaymentSignatureHeader({ ...pp, payload: { ...pp.payload, signature: tampered } }));
     expect(r2.status).toBe(402);
-    expect((await r2.json()).error).toBe("invalid_binding_signature");
+    expect((await r2.json()).error).toBe(TP_ERR.signature);
     // the untampered proof is still unconsumed and valid
     expect((await send(good.header)).status).toBe(200);
   });
@@ -153,7 +169,7 @@ describe.skipIf(!canRun)("anvil e2e: x402 v2 exact transaction-proof (native OKR
     const { header } = await manualPayment({ key: PAYER_KEY, to: MERCHANT, value: PRICE, txHash: hash });
     const r = await send(header);
     expect(r.status).toBe(402);
-    expect((await r.json()).error).toBe("payer_mismatch");
+    expect((await r.json()).error).toBe(TP_ERR.transferMismatch);
   });
 
   it("client refuses to pay when amount exceeds maxAmountWei", async () => {

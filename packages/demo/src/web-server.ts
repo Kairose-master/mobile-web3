@@ -2,10 +2,12 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { pathToFileURL } from "node:url";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DemoRuntime, createDemoRuntime, jsonReplacer, OKRW, APP_LABELS, DISCLAIMER, formatOkrw, type DemoRuntimeOptions } from "./runtime.js";
 import type { InboundQuote, ConversionQuote } from "@mobile-web3/app2app";
 import {
-  createX402NodeMiddleware, X402NativeFacilitator, nativePaymentRequirements, type NativeChainReader, type X402Settler,
+  createX402NodeMiddleware, SqliteConsumptionStore, X402NativeFacilitator, X402_CONSUMPTION_DB_ENV, type ConsumptionStore, nativePaymentRequirements, type NativeChainReader, type X402Settler,
 } from "@mobile-web3/web3-settlement";
 import type { Hex } from "viem";
 
@@ -23,15 +25,27 @@ export interface DemoX402Options {
   payTo?: Hex;
   amountWei?: bigint;
   minConfirmations?: number;
+  /** Consumption store for the built-in facilitator. Default: durable SQLite at $X402_CONSUMPTION_DB or <os tmpdir>/mobile-web3-demo-x402-consumption.sqlite (created lazily on the first successful claim). */
+  store?: ConsumptionStore;
+}
+
+/** Demo default store path: outside the repo, under the OS temp dir (override with $X402_CONSUMPTION_DB). */
+export function demoConsumptionDbPath(): string {
+  return process.env[X402_CONSUMPTION_DB_ENV] || join(tmpdir(), "mobile-web3-demo-x402-consumption.sqlite");
 }
 
 export interface DemoServerOptions { x402?: DemoX402Options }
 
-/** Read-only in-memory chain reader: knows no transactions, so every proof is rejected (fail-closed 402). */
+/**
+ * Default demo chain reader: knows no transactions, so EVERY proof is rejected
+ * (invalid_exact_transaction_proof_transaction_not_found). The default demo only serves the 402 challenge;
+ * real settlement needs an injected publicClient (e.g. Anvil) or facilitator.
+ */
 export const EMPTY_CHAIN_READER: NativeChainReader = {
   getTransaction: (async () => { throw new Error("transaction_not_found"); }) as unknown as NativeChainReader["getTransaction"],
   getTransactionReceipt: (async () => { throw new Error("transaction_not_found"); }) as unknown as NativeChainReader["getTransactionReceipt"],
   getBlockNumber: (async () => 0n) as unknown as NativeChainReader["getBlockNumber"],
+  getBlock: (async () => { throw new Error("block_not_found"); }) as unknown as NativeChainReader["getBlock"],
 };
 
 type Lang = "ko" | "en";
@@ -119,7 +133,8 @@ export async function createDemoWebServer(opts?: DemoRuntimeOptions, serverOpts?
 export function createDemoServer(runtime: DemoRuntime, opts: DemoServerOptions = {}): DemoWebServer {
   const x = opts.x402 ?? {};
   const facilitator: X402Settler = x.facilitator
-    ?? new X402NativeFacilitator({ publicClient: x.publicClient ?? EMPTY_CHAIN_READER, minConfirmations: x.minConfirmations });
+    ?? new X402NativeFacilitator({ publicClient: x.publicClient ?? EMPTY_CHAIN_READER, minConfirmations: x.minConfirmations,
+      store: x.store ?? new SqliteConsumptionStore(demoConsumptionDbPath()) });
   const requirements: ReturnType<typeof nativePaymentRequirements> = nativePaymentRequirements({
     chainId: x.chainId ?? DEMO_X402_CHAIN_ID, payTo: x.payTo ?? DEMO_X402_PAY_TO, amount: x.amountWei ?? DEMO_X402_PRICE_WEI,
     extra: { paymentFlow: "upfront", bindingMode: "signature" },

@@ -150,14 +150,22 @@ depositInbound (에스크로) ─▶ credit (앱 지급)
                                               paymentFlow: upfront, bindingMode: signature } }
   네이티브 OKRW 전송 (tx) ─▶ 체인
   바인딩 {amount, asset, domain, network, payTo, payer, requestHash, transactionId}
-    → RFC 8785 JCS → EIP-191 서명
-  GET /resource + PAYMENT-SIGNATURE ─▶ X402NativeFacilitator
-        verify: 서명자 = payer, tx.from = payer, tx.to = payTo, value ≥ amount, receipt 성공
-        settle: ConsumptionStore.tryConsume(txHash)  (재사용 시 transaction_already_consumed)
+    (requestHash = accepted.extra.requestHash 또는 "") → RFC 8785 JCS → EIP-191 서명
+  GET /resource + PAYMENT-SIGNATURE ─▶ X402NativeFacilitator.settle(payload, 서버 paymentRequirements)
+        1 구조: exact / transaction-proof / upfront / bindingMode / accepted == requirements /
+                요청 바인딩 필드 / payload 형식 / maxTimeoutSeconds == 광고 값
+        2 서명: requirements로 만든 바인딩에 EIP-191 ecrecover 또는 ERC-1271
+        3 트랜잭션: receipt 성공, tx.from = payer, tx.to = payTo, value ≥ amount,
+                now ≤ blockTime + maxTimeoutSeconds + 60
+        4 최종성: 확인 깊이 미달 → settlement_pending (기록 없음, 클라이언트는 같은 페이로드로 재시도)
+        5 소비: 기간 재확인 후 SQLite INSERT … ON CONFLICT DO NOTHING
+                키 network:transactionId:payTo:payer (중복 → duplicate_settlement)
   ◀─────────── 200 + PAYMENT-RESPONSE
 ```
 
-`IOkrw` 프리컴파일은 x402 `asset`으로 쓰지 않습니다. 기본 소비 저장소는 인메모리입니다.
+`IOkrw` 프리컴파일은 x402 `asset`으로 쓰지 않습니다. 기본 소비 저장소는 재시작 후에도 유지되는 `SqliteConsumptionStore`(`storePath` → `$X402_CONSUMPTION_DB` → `~/.mobile-web3/x402-consumption.sqlite`, 첫 소비 시 생성, 키 삭제 없음)이며, `InMemoryConsumptionStore`는 스펙 비준수 테스트용입니다. 웹 데모의 `/api/x402/quote`는 기본적으로 트랜잭션을 모르는 `EMPTY_CHAIN_READER`를 써서 402만 제공하고 모든 증명을 거부합니다. 정산하려면 `publicClient` 또는 `facilitator`를 주입해야 합니다.
+
+미구현: `/supported` 엔드포인트, `commitment`/`instrument` 모드, ERC-20, 콜 트레이스 기반 내부 네이티브 전송, 미들웨어의 `http:1`/`mcp:1` 요청 해시 계산, `payment-identifier` 확장, 공유 `payTo`의 다른 결제 방식 배제, 여러 호스트 공유 저장소. 자세한 준수 현황은 README의 "스펙 준수 현황"을 참고하세요.
 
 ## 9. MCP 서버 (`packages/mcp-server`)
 
@@ -188,6 +196,6 @@ MCP 호스트 ──stdio──▶ createMobileWeb3McpServer
 
 - 리셋된 Maroo 테스트넷에 실제 배포하고 새 체인 ID와 주소를 반영하는 작업
 - 실제 파트너 앱 SDK 연동, 영속 저장소와 분산 락
-- 영속 x402 소비 저장소, 외부 소유자 측 서명자, mobile-mcp 실기기 검증
+- x402 여러 호스트 공유 소비 저장소·`/supported`·요청 해시 계산, 외부 소유자 측 서명자, mobile-mcp 실기기 검증
 - 로컬 퍼스트 동기화와 사설망 신원(v2 로드맵)
 - 국내 규제 검토(게임산업진흥법, 전자금융거래법, 가상자산이용자보호법 등)

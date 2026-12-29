@@ -10,3 +10,5 @@ apps/android-agent/app/build/
 .DS_Store
 .env
 .env.local
+# x402 consumption store (default lives outside the repo; this guards custom $X402_CONSUMPTION_DB paths)
+*x402-consumption*.sqlite*

@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { privateKeyToAccount } from "viem/accounts";
 import type { Hex } from "viem";
-import { ERC7528_NATIVE_ASSET, buildTransactionProofBinding, canonicalBindingBytes, type NativeChainReader } from "@mobile-web3/web3-settlement";
+import { ERC7528_NATIVE_ASSET, SqliteConsumptionStore, TP_ERR, buildTransactionProofBinding, canonicalBindingBytes, type NativeChainReader } from "@mobile-web3/web3-settlement";
 import { createDemoRuntime, DEMO_PHONE_ALLOWLIST } from "../runtime.js";
 import { createDemoServer, DEMO_X402_PAY_TO, DEMO_X402_PRICE_WEI, type DemoWebServer } from "../web-server.js";
 
@@ -13,6 +16,7 @@ const reader = {
   getTransaction: async () => ({ to: DEMO_X402_PAY_TO, from: acct.address, value: DEMO_X402_PRICE_WEI }),
   getTransactionReceipt: async () => ({ status: "success", blockNumber: 5n }),
   getBlockNumber: async () => 5n,
+  getBlock: async () => ({ timestamp: BigInt(Math.floor(Date.now() / 1000)) }),
 } as unknown as NativeChainReader;
 
 async function serve(opts?: Parameters<typeof createDemoServer>[1]) {
@@ -22,8 +26,31 @@ async function serve(opts?: Parameters<typeof createDemoServer>[1]) {
 
 describe("x402 paid quote endpoint", () => {
   let d: DemoWebServer, p: DemoWebServer, base: string, pbase: string;
-  beforeAll(async () => { ({ s: d, base } = await serve()); ({ s: p, base: pbase } = await serve({ x402: { publicClient: reader } })); });
-  afterAll(async () => { await d.close(); await p.close(); });
+  const dir = mkdtempSync(join(tmpdir(), "demo-x402-"));
+  const defaultPath = join(dir, "default.sqlite");
+  const store = new SqliteConsumptionStore(join(dir, "paid.sqlite"));
+  const prevEnv = process.env.X402_CONSUMPTION_DB;
+  beforeAll(async () => {
+    process.env.X402_CONSUMPTION_DB = defaultPath;
+    ({ s: d, base } = await serve()); ({ s: p, base: pbase } = await serve({ x402: { publicClient: reader, store } }));
+  });
+  afterAll(async () => {
+    await d.close(); await p.close(); store.close();
+    if (prevEnv === undefined) delete process.env.X402_CONSUMPTION_DB; else process.env.X402_CONSUMPTION_DB = prevEnv;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("default demo rejects every proof (empty chain reader) and creates no store file", async () => {
+    const pr = dec((await fetch(base + "/api/x402/quote")).headers.get("PAYMENT-REQUIRED")!);
+    const req = pr.accepts[0];
+    const binding = buildTransactionProofBinding({ amount: req.amount, network: req.network, payTo: req.payTo, payer: acct.address, transactionId: TX });
+    const signature = await acct.signMessage({ message: { raw: canonicalBindingBytes(binding) } });
+    const header = enc({ x402Version: 2, resource: pr.resource, accepted: req, payload: { transactionId: TX, payer: acct.address, signature } });
+    const r = await fetch(base + "/api/x402/quote", { headers: { "PAYMENT-SIGNATURE": header } });
+    expect(r.status).toBe(402);
+    expect((await r.json()).error).toBe(TP_ERR.notFound);
+    expect(existsSync(defaultPath)).toBe(false);
+  });
 
   it("returns 402 with PAYMENT-REQUIRED by default", async () => {
     const r = await fetch(base + "/api/x402/quote");
@@ -41,13 +68,15 @@ describe("x402 paid quote endpoint", () => {
     const req = pr.accepts[0];
     const binding = buildTransactionProofBinding({ amount: req.amount, network: req.network, payTo: req.payTo, payer: acct.address, transactionId: TX });
     const signature = await acct.signMessage({ message: { raw: canonicalBindingBytes(binding) } });
-    const header = enc({ x402Version: 2, resource: pr.resource, accepted: req, payload: { transactionId: TX, payer: acct.address, signature, requestHash: "" } });
+    const header = enc({ x402Version: 2, resource: pr.resource, accepted: req, payload: { transactionId: TX, payer: acct.address, signature } });
     const r = await fetch(pbase + "/api/x402/quote", { headers: { "PAYMENT-SIGNATURE": header } });
     expect(r.status).toBe(200);
     const pres = dec(r.headers.get("PAYMENT-RESPONSE")!);
     expect(pres.success).toBe(true);
     expect((await r.json()).paid).toBe(true);
-    expect((await fetch(pbase + "/api/x402/quote", { headers: { "PAYMENT-SIGNATURE": header } })).status).toBe(402);
+    const again = await fetch(pbase + "/api/x402/quote", { headers: { "PAYMENT-SIGNATURE": header } });
+    expect(again.status).toBe(402);
+    expect((await again.json()).error).toBe(TP_ERR.duplicate);
   });
 
   it("renders English UI with ?lang=en, Korean by default", async () => {

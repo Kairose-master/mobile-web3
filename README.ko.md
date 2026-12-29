@@ -30,8 +30,16 @@
 
 ### x402 v2 네이티브 결제
 - `packages/web3-settlement/src/x402-native.ts`는 x402 v2 `exact` 스킴을 `assetTransferMethod: "transaction-proof"`, `paymentFlow: "upfront"`, `bindingMode: "signature"`, ERC-7528 네이티브 자산 주소(`0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE`)로 구현합니다(타입·헤더 코덱은 `@x402/core`).
-- 퍼실리테이터(`X402NativeFacilitator`)는 온체인 트랜잭션·영수증(송신자, 수신자, 금액)을 확인하고, JCS 정규화 바인딩(`x402:exact:transaction-proof:1`)에 대한 EIP-191 서명을 검증하며, 소비 저장소(기본 인메모리)로 재사용을 막습니다.
-- Node `http` 미들웨어(`createX402NodeMiddleware`)와 viem 클라이언트(`createX402NativeClient`, `fetchWithX402Native`, `maxAmountWei` 상한)를 포함합니다. Anvil E2E는 402 응답, 결제 후 성공, 재사용(같은 서명·같은 txHash), 과소 지불, 잘못된 수신자, 잘못된/변조 서명, 다른 송신자, 클라이언트 금액 상한을 검사합니다.
+- 퍼실리테이터(`X402NativeFacilitator`)는 스펙의 `/settle` 단계를 순서대로 실행하고 스펙 오류 코드(`invalid_exact_transaction_proof_*`, `duplicate_settlement`, `settlement_pending`)를 씁니다: (1) 구조 검사(스킴, 전송 방식, `paymentFlow: upfront`, `bindingMode` 기본값 signature, `accepted`와 `paymentRequirements`의 소문자 정규형 비교, 요청 바인딩 필드 전부/전무 및 일치, 페이로드는 정확히 `{transactionId, payer, signature}`, `maxTimeoutSeconds`가 광고 값(기본 300)과 같아야 함), (2) **`paymentRequirements`로 만든** JCS 바인딩에 대한 EIP-191 서명 검증(`requestHash`는 `paymentRequirements.extra.requestHash`에서만 가져오며 페이로드 값은 쓰지 않음), 리더가 `getCode`/`readContract`를 제공하면 컨트랙트 지불자에 대해 ERC-1271 `isValidSignature`도 허용, `getChainId`가 있으면 RPC 체인 ID와 `eip155:<id>` 비교, (3) 트랜잭션·영수증(최상위 네이티브 전송, `tx.from == payer`, `tx.to == payTo`, `value >= amount`)과 증명 유효기간 `now <= blockTime + maxTimeoutSeconds + skew`(skew 60초), (4) 확인 깊이 미달이면 아무것도 기록하지 않고 `settlement_pending`, (5) 유효기간 재확인 후 키 `network:transactionId:payTo:payer`를 원자적으로 한 번 삽입. `verify()`는 소비하지 않는 점검용이며 미들웨어는 호출하지 않습니다.
+- 소비 저장소: 기본값은 `SqliteConsumptionStore`(`node:sqlite`, `PRIMARY KEY` + `INSERT … ON CONFLICT DO NOTHING`, WAL, `synchronous=FULL`)로, 재시작 후에도 유지되고 같은 호스트의 여러 핸들·프로세스 사이에서 원자적입니다. 경로는 `storePath` 옵션, 없으면 `$X402_CONSUMPTION_DB`, 없으면 `~/.mobile-web3/x402-consumption.sqlite`(저장소 밖, 첫 소비 시점에 생성)입니다. 키는 삭제하지 않으므로 보존 규칙을 만족합니다. `InMemoryConsumptionStore`는 **스펙 비준수**이며 테스트/개발용입니다.
+- 클라이언트(`createX402NativeClient`, `fetchWithX402Native`)는 전송 전에 항목을 검증합니다(스킴, 지갑 체인과 `eip155` 네트워크, 네이티브 자산, 금액과 `maxAmountWei` 상한, `payTo`와 선택적 `allowedPayTo`, 전송 방식, 흐름, 바인딩 모드, 요청 바인딩). 항목에 요청 바인딩이 있으면 호출자가 의도한 요청으로 계산한 `requestHash`를 넘겨야 하며(또는 `allowUnverifiedRequestBinding`), 서명 바인딩은 항상 항목의 `extra.requestHash`를 씁니다. `settlement_pending`(또는 `transaction_not_found`)이면 **같은** 페이로드로 `maxRetries`와 `maxTimeoutSeconds` 범위 안에서 재시도하고 두 번째 결제를 보내지 않습니다. `duplicate_settlement`는 종료 상태입니다.
+- 테스트: `x402-native.test.ts`(스펙 테스트 벡터: 요청 해시, 바인딩 바이트, EIP-191 해시, 서명, ecrecover / 키 형식 / 재시작 내구성 / 동시 소비 / 만료 경계와 소비 시점 재확인 / max-timeout / 요청 바인딩 / 불일치·흐름·모드·페이로드 코드 / pending 후 성공 / 재전송 없는 클라이언트 재시도 / ERC-1271)와 Anvil E2E(실제 체인, 새 퍼실리테이터로 저장소 재오픈).
+- 데모: `pnpm demo:ui`의 `GET /api/x402/quote`는 기본적으로 `EMPTY_CHAIN_READER`를 쓰므로 **402 응답만 제공하고 모든 증명을 거부합니다**(`invalid_exact_transaction_proof_transaction_not_found`). 기본 상태로는 결제가 정산되지 않습니다. 정산하려면 테스트처럼 `createDemoServer(runtime, { x402 })`로 `publicClient`(예: Anvil)나 `facilitator`를 주입해야 합니다. 데모 기본 저장소는 `$X402_CONSUMPTION_DB` 또는 `<OS 임시 폴더>/mobile-web3-demo-x402-consumption.sqlite`이며, 소비가 성공할 때만 생성됩니다.
+
+#### 스펙 준수 현황 (transaction-proof, EVM)
+구현됨: `signature` 바인딩 모드, 네이티브 자산(ERC-7528) 최상위 전송, `/settle` 1–6단계와 순서, 스펙 오류 코드, signature 모드 소비 키, 재시작 내구성·원자적 저장소(단일 호스트), 증명 유효기간과 보존(삭제 없음), 확인 깊이 기반 최종성과 `settlement_pending`, ERC-1271(리더가 `getCode` + `readContract` 제공 시, viem `PublicClient`는 제공), 요청 바인딩 필드 검증과 `paymentRequirements.extra.requestHash` 바인딩, 클라이언트 사전 검증과 같은 페이로드 재시도, 스펙 테스트 벡터.
+
+미구현/비준수: `/supported` 엔드포인트 없음(`supportedKind()`가 광고 객체만 반환), `commitment`(EVM 미정의)·`instrument` 모드, ERC-20 전송(Transfer 로그 매칭), 콜 트레이스 기반 내부 네이티브 전송(`internalNativeTransfers: true`는 `invalid_payment_requirements`로 거부), 미들웨어가 실제 HTTP 요청에서 `http:1`/`mcp:1` 요청 해시를 계산·재계산하지 않음(서버가 직접 설정해야 하며 클라이언트는 호출자가 준 해시만 확인), `payment-identifier` 확장, 공유 `payTo`에 대한 다른 결제 방식 배제(이 방식으로만 받는 `payTo` 사용 필요), 여러 호스트 공유 저장소(SQLite는 호스트 단위), 리더에 `getChainId`가 없으면 체인 ID 검사 생략, 방식 스펙에 없는 조건은 코어 코드(`invalid_x402_version`, `unsupported_scheme`, `invalid_payment_requirements`, `invalid_network`) 사용. 따라서 **스펙을 완전히 준수하는 구현은 아닙니다**.
 
 ### 차익거래 방지
 - 인바운드 보너스(별빛 퀘스트 GOLD +10%, 한별 카드 POINT +5%)는 전환 가능 잔액(`available`)과 분리된 **비전환 `bonus` 잔액**에 적립됩니다. 앱 내 소비(`spendInApp`) 시 `bonus`가 먼저 차감되고, `bonus`는 아웃바운드로 전환할 수 없습니다.
@@ -109,7 +117,7 @@ export MAROO_ESCROW_ADDRESS="0x..."
 ## 남은 한계 및 향후 과제 (Limitations)
 
 - **Maroo 테스트넷 리셋 대응**: 2026-12-30 14:00~16:00 KST 리셋 뒤에는 새 체인 ID와 주소를 반영하고 읽기 전용 검증을 다시 실행해야 합니다. 리셋된 테스트넷에 `OkrwConversionPool`을 실제로 배포하는 작업도 아직 하지 않았습니다.
-- **실제 파트너 앱 연동**: 지금은 가상 앱과 인메모리 원장·코디네이터 상태·x402 재사용 방지 저장소를 사용합니다. 실제 파트너 앱 SDK와 영속 저장소(DB, 분산 락)로 바꿔야 합니다.
+- **실제 파트너 앱 연동**: 지금은 가상 앱과 인메모리 원장·코디네이터 상태를 사용합니다(x402 소비 저장소는 SQLite 영속이지만 단일 호스트용). 실제 파트너 앱 SDK, 영속 저장소(DB, 분산 락), `payTo`별 공유 소비 저장소가 필요합니다.
 - **규제 검토**: 게임 재화 환전(게임산업진흥법), 선불전자지급수단(전자금융거래법), 가상자산이용자보호법 등 국내 규제를 검토해야 합니다.
 - **MCP CLI는 외부 서명자 필요**: stdio 서버는 소유자 공개 키만 가지므로, 전환을 끝내려면 서버 밖의 소유자 측 서명자가 견적의 `consentPayload`에 서명해야 합니다.
 - **mobile-mcp 실기기 미검증**: `MobileMcpDriver`는 주입한 클라이언트로 테스트했고, 실제 기기에서는 아직 검증하지 않았습니다.
