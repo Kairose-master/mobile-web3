@@ -1,0 +1,20 @@
+{
+  "name": "@mobile-web3/demo",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "demo": "tsx src/cli-demo.ts",
+    "demo:ui": "tsx src/web-server.ts"
+  },
+  "dependencies": {
+    "@mobile-web3/shared": "workspace:*",
+    "@mobile-web3/policy-ifc": "workspace:*",
+    "@mobile-web3/app2app": "workspace:*",
+    "@mobile-web3/a2a": "workspace:*",
+    "@mobile-web3/phone-control": "workspace:*",
+    "@mobile-web3/web3-settlement": "workspace:*"
+  }
+}

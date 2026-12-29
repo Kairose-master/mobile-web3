@@ -8,7 +8,7 @@
     "test": "pnpm -r test",
     "demo": "pnpm --filter @mobile-web3/demo demo",
     "test:contracts": "cd contracts && forge test -vv",
-    "test:ios": "cd apps/ios-driver && swift test"
+    "demo:ui": "pnpm --filter @mobile-web3/demo demo:ui"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

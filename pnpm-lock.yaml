@@ -46,6 +46,27 @@ importers:
         specifier: workspace:*
         version: link:../shared
 
+  packages/demo:
+    dependencies:
+      '@mobile-web3/a2a':
+        specifier: workspace:*
+        version: link:../a2a
+      '@mobile-web3/app2app':
+        specifier: workspace:*
+        version: link:../app2app
+      '@mobile-web3/phone-control':
+        specifier: workspace:*
+        version: link:../phone-control
+      '@mobile-web3/policy-ifc':
+        specifier: workspace:*
+        version: link:../policy-ifc
+      '@mobile-web3/shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@mobile-web3/web3-settlement':
+        specifier: workspace:*
+        version: link:../web3-settlement
+
   packages/phone-control:
     dependencies:
       '@mobile-web3/shared':
