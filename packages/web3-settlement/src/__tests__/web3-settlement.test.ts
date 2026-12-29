@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   loadMarooConfigFromEnv, createLocalSimMarooConfig, validateMarooConfig, TESTNET_RESET_NOTICE,
   MarooLocalSimulatorAdapter, MarooViemAdapter, marooChainFromConfig,
+  OKRW_DECIMALS, ONE_OKRW_WEI, conversionIdFromKey, normalizeConversionKey, OKRW_CONVERSION_POOL_ABI,
   challengeToPaymentRequired, encodeChallengeHeader, decodeChallengeHeader, encodeProofHeader, decodeProofHeader, build402Response, X402_VERSION,
 } from "../index.js";
 
@@ -32,21 +33,66 @@ describe("config", () => {
   });
 });
 
+const W = ONE_OKRW_WEI;
 async function setup() {
   const s = new MarooLocalSimulatorAdapter();
-  await s.mintDevOkrw(issuer, 1_000_000n);
-  await s.mintDevOkrw(user, 100_000n);
+  await s.mintDevOkrw(issuer, 1_000_000n * W);
+  await s.mintDevOkrw(user, 100_000n * W);
   return s;
 }
 
-describe("conversion pool", () => {
-  it("issuer funds and settles", async () => {
+describe("native OKRW units", () => {
+  it("uses 18 decimals", () => {
+    expect(OKRW_DECIMALS).toBe(18);
+    expect(ONE_OKRW_WEI).toBe(1_000_000_000_000_000_000n);
+  });
+  it("normalizes coordinator suffixes to one conversion id", () => {
+    expect(normalizeConversionKey("k1:pay")).toBe("k1");
+    expect(conversionIdFromKey("k1:pay")).toBe(conversionIdFromKey("k1:refund"));
+    expect(conversionIdFromKey("k1:release")).toBe(conversionIdFromKey("k1"));
+    expect(conversionIdFromKey("k1")).not.toBe(conversionIdFromKey("k2"));
+    expect(OKRW_CONVERSION_POOL_ABI.some((x) => x.type === "function" && x.name === "depositInbound")).toBe(true);
+  });
+});
+
+describe("simulator inbound escrow + outbound status", () => {
+  it("deposit -> release adds pool liquidity", async () => {
     const s = await setup();
-    expect(await s.fundConversionPool(issuer, 500_000n)).toBe(500_000n);
-    const r = await s.settleFromConversionPool({ appId: "app", quoteId: "q1", recipient: merchant, amountOkrwMinor: 10_000n, idempotencyKey: "k1" });
+    await s.depositInbound({ idempotencyKey: "in1:pay", payer: user, amountWei: 10n * W });
+    expect(await s.getOkrwBalance(user)).toBe(99_990n * W);
+    expect((await s.getInboundEscrowStatus("in1")).state).toBe("escrowed");
+    expect(await s.getTotalEscrowed()).toBe(10n * W);
+    await s.releaseInbound({ idempotencyKey: "in1:release" });
+    expect((await s.getInboundEscrowStatus("in1:pay")).state).toBe("released");
+    expect(await s.getConversionPoolBalance()).toBe(10n * W);
+    await expect(s.refundInbound({ idempotencyKey: "in1:refund" })).rejects.toThrow(/BAD_STATE/);
+  });
+  it("deposit -> refund restores payer; duplicate rejected", async () => {
+    const s = await setup();
+    await s.depositInbound({ idempotencyKey: "in2:pay", payer: user, amountWei: 5n * W });
+    await expect(s.depositInbound({ idempotencyKey: "in2", payer: user, amountWei: 5n * W })).rejects.toThrow(/DUPLICATE/);
+    await s.refundInbound({ idempotencyKey: "in2:refund" });
+    expect(await s.getOkrwBalance(user)).toBe(100_000n * W);
+    expect((await s.getInboundEscrowStatus("in2")).state).toBe("refunded");
+    expect(await s.getTotalEscrowed()).toBe(0n);
+  });
+  it("reports outbound settlement status", async () => {
+    const s = await setup();
+    await s.fundConversionPool(issuer, 100n * W);
+    expect((await s.getOutboundSettlementStatus("o1")).isSettled).toBe(false);
+    await s.settleFromConversionPool({ appId: "a", quoteId: "q", recipient: merchant, amountOkrwMinor: 3n * W, idempotencyKey: "o1" });
+    expect(await s.getOutboundSettlementStatus("o1")).toEqual({ isSettled: true, recipient: merchant, amount: 3n * W });
+  });
+});
+
+describe("conversion pool", () => {
+  it("issuer funds and settles (wei)", async () => {
+    const s = await setup();
+    expect(await s.fundConversionPool(issuer, 500_000n * W)).toBe(500_000n * W);
+    const r = await s.settleFromConversionPool({ appId: "app", quoteId: "q1", recipient: merchant, amountOkrwMinor: 10_000n * W, idempotencyKey: "k1" });
     expect(r.mode).toBe("maroo-local-simulation");
-    expect(await s.getOkrwBalance(merchant)).toBe(10_000n);
-    expect(await s.getConversionPoolBalance()).toBe(490_000n);
+    expect(await s.getOkrwBalance(merchant)).toBe(10_000n * W);
+    expect(await s.getConversionPoolBalance()).toBe(490_000n * W);
   });
   it("fails on insufficient pool", async () => {
     const s = await setup();
@@ -146,7 +192,7 @@ describe("escrow", () => {
     const e = await s.createEscrow({ payer: user, worker, evaluator, amountOkrwMinor: 1000n, taskDescription: "t" });
     await s.submitWork({ escrowId: e.escrowId, worker, deliverableHash: "h" });
     expect((await s.evaluateEscrow({ escrowId: e.escrowId, evaluator, approve: false })).state).toBe("refunded");
-    expect(await s.getOkrwBalance(user)).toBe(100_000n);
+    expect(await s.getOkrwBalance(user)).toBe(100_000n * W);
     await expect(s.createEscrow({ payer: user, worker, evaluator: worker, amountOkrwMinor: 1n, taskDescription: "t" })).rejects.toThrow(/DISTINCT/);
   });
 });
@@ -159,6 +205,9 @@ describe("MarooViemAdapter", () => {
     expect(v.chain.rpcUrls.default.http[0]).toBe(env.MAROO_RPC_URL);
     expect(marooChainFromConfig({ ...c, chainId: 42 }).id).toBe(42);
     expect(v.publicClient.okrw).toBeDefined();
+    expect(v.chain.nativeCurrency).toEqual({ name: "Testnet OKRW", symbol: "tOKRW", decimals: 18 });
+    expect(marooChainFromConfig({ ...c, nativeSymbol: "OKRW" }).nativeCurrency.symbol).toBe("OKRW");
+    expect(typeof v.verifyTestnetReadOnly).toBe("function");
     const p = v.buildSpendingPolicy({ agentAddress: agent, maxPerTxOkrwMinor: 1n, maxPerPeriodOkrwMinor: 2n, periodSeconds: 60 });
     expect(p).toBeDefined();
   });

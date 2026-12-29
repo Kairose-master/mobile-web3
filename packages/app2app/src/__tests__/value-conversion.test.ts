@@ -36,7 +36,7 @@ describe("value conversion", () => {
   it("Starlight Quest GOLD -> OKRW happy path with verifiable receipt", async () => {
     const { coord, issuer, gold, calls } = setup();
     const q = await gold.getQuote({ userId: "user-demo", amountIn: 1_000n });
-    expect(q.amountOutOkrwMinor).toBe(100_000_000n);
+    expect(q.amountOutOkrwMinor).toBe(10n * 10n ** 18n);
     const r = await coord.convert({ appId: q.appId, quoteId: q.quoteId, recipient: RECIPIENT, callerAgentId: "agent", idempotencyKey: "k1", approvalToken: token(RECIPIENT, coord.buildConsentPayload(q, RECIPIENT)) });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
@@ -50,7 +50,7 @@ describe("value conversion", () => {
   it("Hanbyeol Card POINT -> OKRW happy path", async () => {
     const { coord, card } = setup();
     const q = await card.getQuote({ userId: "user-demo", amountIn: 2_500n });
-    expect(q.amountOutOkrwMinor).toBe(2_500_000_000n);
+    expect(q.amountOutOkrwMinor).toBe(2_500n * 10n ** 18n);
     const r = await coord.convert({ appId: q.appId, quoteId: q.quoteId, recipient: RECIPIENT, callerAgentId: "agent", idempotencyKey: "k2", approvalToken: token(RECIPIENT, coord.buildConsentPayload(q, RECIPIENT)) });
     expect(r.ok).toBe(true);
     expect(await card.getBalance("user-demo")).toMatchObject({ available: 10_000n, held: 0n });

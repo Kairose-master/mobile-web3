@@ -32,7 +32,8 @@ export function buildConversionAgentCard(opts: ConversionAgentCardOptions): Agen
     description:
       "Testnet prototype agent that quotes and converts in-app value to OKRW on a user's behalf. " +
       "All requests must be Ed25519-signed envelopes; conversions require a user one-time approval token." + limit,
-    supportedInterfaces: [{ url: `${base}/a2a`, protocolBinding: "JSONRPC", tenant: "", protocolVersion: "1.0" }],
+    supportedInterfaces: [{ url: `${base}/a2a`, protocolBinding: "JSONRPC", tenant: "", protocolVersion: "1.0" },
+      { url: `${base}/a2a`, protocolBinding: "JSONRPC", tenant: "", protocolVersion: "0.3" }],
     provider: { organization: "Mobile-Web3 open-source testnet prototype", url: base },
     version: opts.version ?? "0.1.0",
     capabilities: { streaming: false, pushNotifications: false, extensions: [] },

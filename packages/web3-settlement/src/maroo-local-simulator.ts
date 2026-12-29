@@ -5,6 +5,7 @@ import type {
   SettlementAdapter, X402Challenge, X402PaymentProof,
 } from "@mobile-web3/shared";
 import { createLocalSimMarooConfig, type MarooSettlementConfig } from "./config.js";
+import { normalizeConversionKey, type InboundEscrowState } from "./pool-contract.js";
 
 type Addr = `0x${string}`;
 const lc = (a: string) => a.toLowerCase();
@@ -15,6 +16,10 @@ export interface ConversionSettleInput {
 }
 export interface ConversionSettleResult { txHash: Addr; mode: "maroo-local-simulation" }
 
+/**
+ * Local simulation of Maroo with NATIVE OKRW semantics: all amounts are wei (18 decimals, ONE_OKRW_WEI = 10n**18n).
+ * Field names keep the historical `...OkrwMinor` suffix; "minor unit" == wei.
+ */
 export class MarooLocalSimulatorAdapter implements SettlementAdapter {
   readonly mode = "maroo-local-simulation" as const;
   readonly config: MarooSettlementConfig;
@@ -28,6 +33,8 @@ export class MarooLocalSimulatorAdapter implements SettlementAdapter {
   private escrows = new Map<string, EscrowRecord>();
   private pool = 0n;
   private poolSettlements = new Map<string, { input: ConversionSettleInput; result: ConversionSettleResult }>();
+  private inbound = new Map<string, { state: InboundEscrowState; payer: Addr; amount: bigint }>();
+  private totalEscrowed = 0n;
   private nextFailure: string | null = null;
   private seq = 0;
   private now: () => number;
@@ -110,6 +117,40 @@ export class MarooLocalSimulatorAdapter implements SettlementAdapter {
     const result: ConversionSettleResult = { txHash: txh(i), mode: "maroo-local-simulation" };
     this.poolSettlements.set(i.idempotencyKey, { input: { ...i }, result });
     return result;
+  }
+
+  async getOutboundSettlementStatus(idempotencyKey: string): Promise<{ isSettled: boolean; recipient: Addr; amount: bigint }> {
+    const p = this.poolSettlements.get(idempotencyKey) ?? this.poolSettlements.get(normalizeConversionKey(idempotencyKey));
+    return p ? { isSettled: true, recipient: p.input.recipient, amount: p.input.amountOkrwMinor } : { isSettled: false, recipient: ("0x" + "0".repeat(40)) as Addr, amount: 0n };
+  }
+
+  // ---- Inbound escrow (mirrors OkrwConversionPool.depositInbound/releaseInbound/refundInbound) ----
+  async getAvailablePoolBalance(): Promise<bigint> { return this.pool; }
+  async getTotalEscrowed(): Promise<bigint> { return this.totalEscrowed; }
+  async depositInbound(i: { idempotencyKey: string; payer: Addr; amountWei: bigint }): Promise<{ txHash: Addr }> {
+    const k = normalizeConversionKey(i.idempotencyKey);
+    if (i.amountWei <= 0n) throw new Error("amount must be positive");
+    if (this.inbound.has(k)) throw new Error(`DUPLICATE_CONVERSION: ${k}`);
+    if (this.bal(i.payer) < i.amountWei) throw new Error("OKRW_INSUFFICIENT_BALANCE");
+    this.add(i.payer, -i.amountWei); this.totalEscrowed += i.amountWei;
+    this.inbound.set(k, { state: "escrowed", payer: i.payer, amount: i.amountWei });
+    return { txHash: txh(i) };
+  }
+  async releaseInbound(i: { idempotencyKey: string }): Promise<{ txHash: Addr; mode: "maroo-local-simulation" }> {
+    const e = this.inbound.get(normalizeConversionKey(i.idempotencyKey));
+    if (!e || e.state !== "escrowed") throw new Error(`ESCROW_BAD_STATE: ${e?.state ?? "none"}`);
+    e.state = "released"; this.totalEscrowed -= e.amount; this.pool += e.amount;
+    return { txHash: txh(i), mode: this.mode };
+  }
+  async refundInbound(i: { idempotencyKey: string }): Promise<{ txHash: Addr; mode: "maroo-local-simulation" }> {
+    const e = this.inbound.get(normalizeConversionKey(i.idempotencyKey));
+    if (!e || e.state !== "escrowed") throw new Error(`ESCROW_BAD_STATE: ${e?.state ?? "none"}`);
+    e.state = "refunded"; this.totalEscrowed -= e.amount; this.add(e.payer, e.amount);
+    return { txHash: txh(i), mode: this.mode };
+  }
+  async getInboundEscrowStatus(idempotencyKey: string): Promise<{ state: InboundEscrowState; payer: Addr; amount: bigint }> {
+    const e = this.inbound.get(normalizeConversionKey(idempotencyKey));
+    return e ? { ...e } : { state: "none", payer: ("0x" + "0".repeat(40)) as Addr, amount: 0n };
   }
 
   // ---- ERC-8004 ----

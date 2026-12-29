@@ -1,69 +1,152 @@
 # mobile-web3 아키텍처 (Architecture)
 
-> **독립 오픈소스 테스트넷 프로토타입 고지**
-> `mobile-web3`는 **독립 오픈소스 프로젝트(Apache-2.0)**이며 Maroo(Hashed Open Finance)의 공식 프로젝트나 제휴물이 아닙니다.
-> 본 저장소는 **테스트넷 및 로컬 시뮬레이션 프로토타입**이며, 실제 앱 내 자산(게임 골드·카드 포인트 등)을 원화 스테이블코인(OKRW)으로 전환하려면 **발행자·파트너 앱 간 계약, 자금 정산 구조 합의, 전자금융·가상자산 관련 법규 및 규제 검토**가 필수적으로 선행되어야 합니다.
+> **독립 오픈소스 프로토타입 고지**: `mobile-web3`는 Apache-2.0 독립 오픈소스 프로젝트이며 Maroo(Hashed Open Finance)와 제휴하거나 보증받지 않았습니다. 샘플 파트너 앱은 모두 가상 앱(`fictional: true`)입니다.
 
 ---
 
-## 1. 핵심 설계 철학 (Distinctive Core)
+## 1. 설계 원칙
 
-기존 스마트폰 자동화 에이전트는 화면(UI)을 직접 눌러 모든 작업을 처리하려 하지만, **가치 이동(결제·포인트 전환·출금)**을 화면 자동화에 맡기면 오작동·프롬프트 인젝션·이중 차감·감사 추적 불가 문제가 발생합니다.
-
-`mobile-web3`는 다음 4가지 원칙을 핵심으로 삼습니다.
-
-1. **구조화 App2App 가치 전환 우선 (Structured App2App First)**
-   - 동의한 파트너 앱이 표준 인터페이스(`manifest`, `balance`, `quote`, `hold`, `commit`, `release`, `idempotencyKey`)를 노출합니다.
-   - 전환 흐름은 **2단계 커밋 + 자동 보상(Compensation)**을 따릅니다:
-     `소유자 1회용 동의(앱·금액·환율·수신자 바인딩) → 앱 내 잔액 hold → Maroo 발행자 전환 풀에서 OKRW 정산 → 성공 시 commit + Ed25519 서명 영수증 / 실패 시 자동 release(잔액 복구)`.
-2. **모델 투입 전 결정적 정보흐름제어(Deterministic Pre-Model IFC) & 1회용 승인**
-   - 민감 정보(`secret`, `health`, `payment`, `credentials`)는 LLM 프롬프트에 들어가기 **전에** 결정적 코드로 차단·마스킹합니다.
-   - 결제·발송·삭제는 반드시 내용 해시(앱·금액·환율·수신자)와 만료 시각에 바인딩된 **Ed25519 1회용 승인 토큰**이 필요하며, 재사용(Replay) 시 Fail-Closed로 거부됩니다.
-3. **화면 제어(Phone Control)는 보조 수단이며 가치 이동 금지**
-   - `@mobilenext/mobile-mcp`(Apache-2.0) 기반 화면 제어는 구조화 API가 없는 앱의 **읽기/탐색 폴백** 전용입니다.
-   - 화면 제어 경로에서 결제·전환·출금 요청이 들어오면 `DENY_SCREEN_CONTROL_VALUE_TRANSFER`로 원천 차단합니다. 잠금화면 우회·은밀 실행도 무조건 거부하며 가시적 중단(`emergencyStop`)을 강제합니다.
-4. **범용 프로토콜은 검증된 오픈소스 재사용**
-   - A2A(`@a2a-js/sdk`), x402(`@x402/core`), Maroo L1(`@maroo-chain/viem`, `@maroo-chain/contracts`), 모바일 제어(`@mobilenext/mobile-mcp`)는 Apache-2.0 공식 SDK를 그대로 사용합니다.
+1. **구조화 App2App 우선**: 파트너 앱은 `manifest`, `getBalance`, `quote`, `hold`, `commit`, `release`, `credit`, `spendInApp`, 상태 조회(`getCreditStatus`) 인터페이스를 노출합니다. 모든 가치 이동은 `idempotencyKey`에 묶입니다.
+2. **모델 투입 전 결정적 IFC와 1회용 승인**: 민감 데이터는 LLM에 들어가기 전에 차단·마스킹합니다. 가치 이동에는 정확한 견적 내용에 바인딩된 Ed25519 1회용 승인 토큰이 필요하며, 문제가 있으면 Fail-Closed로 거부합니다.
+3. **화면 제어는 보조 수단**: `@mobilenext/mobile-mcp` 경로에서는 가치 이동을 `DENY_SCREEN_CONTROL_VALUE_TRANSFER`로 차단합니다.
+4. **범용 프로토콜은 공식 OSS 재사용**: `@a2a-js/sdk`, `@maroo-chain/viem`, `viem`, `@x402/core`, `@mobilenext/mobile-mcp`를 사용합니다.
 
 ---
 
-## 2. 모노레포 구조 및 책 장(Chapter) 매핑
+## 2. 모노레포 구조
 
-| 패키지 / 경로 | 핵심 역할 | 재사용 OSS | 책 장 매핑 (`APP to APP 및 Agent Marketplace 아키텍칭`) | v1 구현 상태 |
-| :--- | :--- | :--- | :--- | :--- |
-| `packages/shared` | 전 모듈 공유 타입·정규화 JSON·SHA-256 | Node `node:crypto` | 장 1, 장 18 | **구현 완료** |
-| `packages/policy-ifc` | 결정적 사전 IFC 필터, Ed25519 1회용 승인, Fail-Closed 정책 엔진 | Node `node:crypto` | 장 5, 장 7, 장 8 | **구현 완료** |
-| `packages/app2app` | App2App 가치 전환 스펙(`manifest/balance/quote/hold/commit/release`), 가상 샘플 앱 2종(별빛 퀘스트 GOLD·한별 카드 POINT), 전환 오케스트레이터·자동 보상·Ed25519 서명 영수증 | — (고유 핵심) | 장 5, 장 6 | **구현 완료** |
-| `packages/a2a` | A2A Agent Card, Ed25519 서명 봉투, 재전송 방지(ReplayGuard), 에이전트 대리 견적/전환 요청 | `@a2a-js/sdk` (Apache-2.0) | 장 8, 장 10 | **구현 완료** |
-| `packages/web3-settlement` | Maroo L1 발행자 충전형 OKRW 전환 풀, PCL 한도 정책, ERC-8004 신원/평판, x402 결제, 로컬 시뮬레이션 & 설정화 Viem 어댑터 | `@maroo-chain/viem`, `@x402/core` (Apache-2.0) | 장 11, 장 12, 장 14 | **구현 완료** |
-| `contracts/` | Foundry Solidity `OkrwConversionPool.sol` (설정화 OKRW 주소, 멱등성, 건당 한도, 비상 정지) | `@maroo-chain/contracts` (Apache-2.0) | 장 11, 장 14 | **구현 완료 (`forge test` 통과)** |
-| `packages/phone-control` | 보조 화면 제어 드라이버(`MobileMcpDriver`, `MockPhoneDriver`), OpenAI-호환 모델 백엔드, 가시적 중단·가치 이동 차단 가드 | `@mobilenext/mobile-mcp` (Apache-2.0) | 장 1, 장 5 | **구현 완료** |
-| `packages/demo` | 단일 명령 CLI E2E 데모(`pnpm demo`) + 모바일 친화적 웹 데모 UI(`pnpm demo:ui`) | Node `node:http` | 장 18 | **구현 완료** |
-
-### 계획 중 / v1 범위 밖 (Planned / Out of Scope in v1)
-- **로컬 퍼스트 CRDT 동기화(장 2) & WireGuard/Tailscale/SPIFFE 사설망 신원(장 3~4)**: v1은 단일 호스트/로컬 HTTP에서 동작하며, 다중 기기 동기화와 사설 오버레이 네트워킹은 v2 로드맵입니다.
-- **영속 저장소(SQLite/Postgres)**: v1의 nonce·잔액·에스크로·전환 풀 로컬 시뮬레이터는 인메모리 저장소를 사용합니다. 실서비스에서는 영속 DB 및 분산 락이 필요합니다.
-- **WebGL 3D 공간 유통 UI(장 16)**: v1은 모바일 친화적 2D 반응형 웹 UI에 집중했습니다.
-- **Maroo 실 테스트넷 배포**: **2026-12-30 14:00–16:00 KST Maroo 테스트넷 리셋**으로 체인 ID와 프리컴파일 주소가 변경되므로, v1에서는 체인 ID·RPC·컨트랙트 주소를 모두 환경변수(`MAROO_*`)로 외부화하고 오프라인 로컬 시뮬레이션 모드를 기본으로 제공합니다.
+| 경로 | 역할 | 재사용 OSS | 실행 계층 |
+| :--- | :--- | :--- | :--- |
+| `packages/shared` | 공유 타입, 정규화 JSON, SHA-256 | `node:crypto` | — |
+| `packages/policy-ifc` | 사전 IFC 필터, Ed25519 1회용 승인, 정책 엔진 | `node:crypto` | 로컬 |
+| `packages/app2app` | Value Interface, 가상 앱 2종, `ConversionCoordinator`(멱등성·조정), 서명 영수증 | — | 시뮬레이션 |
+| `packages/a2a` | Agent Card, `@a2a-js/sdk` JSON-RPC 서버·클라이언트, 서명 봉투, ReplayGuard, 한도 | `@a2a-js/sdk` | 로컬 HTTP |
+| `packages/web3-settlement` | Maroo 로컬 시뮬레이터, `MarooViemAdapter`, 풀 컨트랙트 클라이언트, x402, 테스트넷 읽기 전용 검증 | `@maroo-chain/viem`, `viem`, `@x402/core` | 시뮬레이션 / Anvil / 테스트넷 읽기 전용 |
+| `contracts/` | `OkrwConversionPool.sol`(네이티브 OKRW 풀 + 입금 에스크로) | — (forge-std 미사용, 치트코드 인터페이스를 테스트 안에 정의) | Anvil |
+| `packages/phone-control` | `MobileMcpDriver`, `MockPhoneDriver`, OpenAI 호환 모델 백엔드, 가치 이동 차단 | `@mobilenext/mobile-mcp`, `@modelcontextprotocol/sdk` | 모의 / 실제 기기(선택) |
+| `packages/demo` | CLI 데모(`pnpm demo`), 웹 UI(`pnpm demo:ui`, 포트 3402) | `node:http` | 시뮬레이션 |
 
 ---
 
-## 3. 가치 전환 시퀀스 (End-to-End Flow)
+## 3. 네이티브 OKRW (18 decimals)
 
 ```
-[사용자 / A2A 에이전트]
-   │ 1. 견적 요청 (app.starlight.quest: 10,000 GOLD → 1,000 OKRW, 유효기간 5분)
-   ▼
-[PartnerValueApp.getQuote()]
-   │ 2. 사용자 1회용 동의 발급 (Ed25519 서명: appId + quoteId + amount + rate + recipient 바인딩)
-   ▼
-[PolicyEngine.evaluateActionPolicy()] ──(변조·만료·재사용·한도초과)──▶ [FAIL-CLOSED 거부]
-   │ 3. 통과 (nonce 소비)
-   ▼
-[PartnerValueApp.hold(quoteId, idempotencyKey)]  (available → held 잠금)
-   │
-   ▼
-[Maroo SettlementAdapter.settleFromConversionPool()]  (발행자 충전형 OKRW 풀 → 사용자 지갑)
-   ├── 성공 ──▶ [PartnerValueApp.commit()] ──▶ [Ed25519 SignedReceipt 발급]
-   └── 실패 ──▶ [PartnerValueApp.release() 자동 보상] (held → available 전액 복구) ──▶ [실패 영수증 발급]
+Maroo OKRW = 네이티브 가스 코인 (ERC-20 아님), 1 OKRW = 10^18 wei
+  온체인 : msg.value / address(this).balance / call{value:}
+  오프체인: eth_getBalance (MarooViemAdapter.getNativeBalance)
+  IOkrw 프리컴파일 0x1000...0001 : getParams() / 권한 있는 mint() 전용 (잔액·전송 경로 아님)
+  IAgent 프리컴파일 0x1000...000A : getParams() -> ERC-8004 레지스트리 주소
 ```
+
+모든 주소와 체인 ID는 `MAROO_*` 환경변수로 덮어쓸 수 있습니다. `verify-maroo-testnet.ts`는 `MAROO_CHAIN_ID`가 없으면 RPC에서 체인 ID를 조회합니다.
+
+---
+
+## 4. `OkrwConversionPool.sol` 에스크로 수명주기
+
+```
+역할: issuer(불변) = fund / withdraw / setCoordinator / setMaxPerTx / setPaused
+      coordinator  = settle / releaseInbound / refundInbound
+가용 유동성 = address(this).balance - totalEscrowed   (에스크로 금액은 출금·정산에 쓸 수 없음)
+
+[출금 / Outbound]  settle(conversionId, recipient, amount)
+   검사: 미정지, amount ≤ maxPerTx, conversionId 미사용, amount ≤ 가용 유동성
+   → outboundSettlements[id] 기록 → 네이티브 OKRW 전송        (getOutboundStatus로 조회)
+
+[입금 / Inbound]  depositInbound(conversionId, payer){value}
+                       │  state: None → Escrowed, totalEscrowed += value
+          ┌────────────┴─────────────┐
+   releaseInbound(id)          refundInbound(id)
+   Escrowed → Released         Escrowed → Refunded
+   (풀 유동성으로 편입)          (payer에게 전액 반환)
+                                         (getInboundEscrow로 조회)
+```
+
+모든 상태 변경 함수에는 재진입 방지(`nonReentrant`)가 걸려 있고, 상태를 먼저 기록한 뒤 전송합니다. 같은 `conversionId`를 다시 쓰면 `DuplicateConversion`, 잘못된 상태에서 전이를 시도하면 `InvalidEscrowState`로 되돌립니다.
+
+---
+
+## 5. 전환 가능 잔액과 비전환 보너스
+
+```
+ValueBalance = { available (전환 가능), bonus (비전환 프로모션), held (아웃바운드 hold 중) }
+
+인바운드 credit : available += base,  bonus += base × inboundBonusBps / 10000
+spendInApp      : bonus에서 먼저 차감 → 부족분은 available에서 차감
+아웃바운드 hold : available만 사용 (bonus는 hold/전환 불가)
+```
+
+기본 왕복 환율(인바운드 × 아웃바운드)이 1.0을 넘는 설정은 앱 생성과 `ConversionCoordinator` 등록 시 거부합니다. 240회 랜덤 왕복 속성 테스트로 이를 확인합니다.
+
+---
+
+## 6. `ConversionCoordinator` 상태 머신
+
+### 공통 사전 검사
+```
+요청(idempotencyKey, quote, consent)
+  ├─ 같은 키·같은 파라미터가 진행 중이거나 완료됨 → 같은 결과 반환 (한 번만 실행)
+  ├─ 같은 키·다른 파라미터          → 충돌로 거부
+  ├─ 다른 키로 같은 견적 재사용      → 거부
+  ├─ 견적 만료                      → 거부 (가치 이동 전 실패면 새 키로 재시도 가능)
+  └─ 동의 토큰이 정확한 견적 내용과 불일치·재사용·만료 → Fail-Closed 거부
+```
+
+### 아웃바운드 (앱 잔액 → OKRW)
+```
+hold ─▶ settle (풀 → 사용자)
+          ├─ 성공                    ─▶ commit ─▶ committed 영수증
+          ├─ 확정 실패               ─▶ release ─▶ failed(compensated) 영수증
+          └─ 결과 불명(타임아웃 등)   ─▶ getOutboundSettlementStatus 조회
+                ├─ settled           ─▶ commit
+                ├─ not_found/failed  ─▶ release
+                └─ unknown/조회 불가  ─▶ pending_reconciliation (hold 유지, 맹목적 release 금지)
+                                          └─ reconcileOutbound(key) 로 나중에 확정
+```
+
+### 인바운드 (OKRW → 앱 잔액)
+```
+depositInbound (에스크로) ─▶ credit (앱 지급)
+          ├─ 성공                    ─▶ releaseInbound ─▶ credited 영수증
+          ├─ 확정 실패               ─▶ refundInbound  ─▶ failed(compensated) 영수증
+          └─ 결과 불명               ─▶ getCreditStatus 조회
+                ├─ credited          ─▶ releaseInbound (환불하지 않음)
+                ├─ not_found/failed  ─▶ refundInbound
+                └─ unknown/조회 불가  ─▶ pending_reconciliation (에스크로 유지, 맹목적 환불 금지)
+                                          └─ reconcileInbound(key) 로 나중에 확정
+```
+
+결과는 Ed25519 서명 영수증으로 남습니다.
+
+---
+
+## 7. A2A 전송 (`@a2a-js/sdk` JSON-RPC)
+
+```
+클라이언트 에이전트                                   ConversionAgent 서버
+  GET /.well-known/agent-card.json  ───────────────▶ Agent Card (quote / convert 스킬)
+  JSON-RPC  SendMessage  | message/send  ──────────▶ 메시지 data part `mobileWeb3Envelope`
+  JSON-RPC  GetTask      | tasks/get     ──────────▶ 헤더 `x-mobile-web3-envelope`
+  JSON-RPC  CancelTask   | tasks/cancel  ──────────▶ 헤더 `x-mobile-web3-envelope`
+  (A2A-Version: 1.0 헤더가 있으면 v1.0, 없으면 v0.3 메서드)
+
+서버 검사 순서: 봉투 형식·메서드 일치 → 수신자 일치 → Ed25519 서명 → ReplayGuard(nonce+시각)
+             → 작업 소유권 → 건당 한도 → 시간 창 누적 한도(window-limit-exceeded)
+             → 승인자가 호출 에이전트나 서버 에이전트 자신이면 self-approval-forbidden
+             → ConversionCoordinator
+```
+
+---
+
+## 8. 실행 계층 요약
+
+- **Anvil(로컬 EVM)**: `OkrwConversionPool` 배포, `settle`, 에스크로 입금·해제·환불, 코디네이터 E2E(`packages/demo/src/__tests__/coordinator-anvil-e2e.test.ts`)를 실제로 실행합니다(`contracts/out` 아티팩트 필요).
+- **Maroo 테스트넷(읽기 전용)**: chainId `450815`, block `27073937`(2026-12-30 리셋 이전)에서 `eth_getBalance`, IAgent → ERC-8004 레지스트리 바이트코드를 확인했습니다. 키와 트랜잭션은 쓰지 않았고 배포도 하지 않았습니다.
+- **시뮬레이션**: 가상 앱, 인메모리 원장, Maroo 로컬 시뮬레이터, 모의 폰 드라이버를 사용합니다.
+
+## 9. 범위 밖 / 향후 과제
+
+- 리셋된 Maroo 테스트넷에 실제 배포하고 새 체인 ID와 주소를 반영하는 작업
+- 실제 파트너 앱 SDK 연동, 영속 저장소와 분산 락
+- 로컬 퍼스트 동기화와 사설망 신원(v2 로드맵)
+- 국내 규제 검토(게임산업진흥법, 전자금융거래법, 가상자산이용자보호법 등)

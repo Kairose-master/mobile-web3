@@ -66,6 +66,10 @@ importers:
       '@mobile-web3/web3-settlement':
         specifier: workspace:*
         version: link:../web3-settlement
+    devDependencies:
+      viem:
+        specifier: ^2.58.15
+        version: 2.58.15(typescript@5.9.3)(zod@4.6.7)
 
   packages/phone-control:
     dependencies:

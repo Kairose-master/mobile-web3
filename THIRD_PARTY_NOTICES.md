@@ -1,31 +1,41 @@
 # Third-Party Notices
 
 This repository (`mobile-web3`) is licensed under the **Apache License 2.0** (see `LICENSE`).
-It is an **independent open-source testnet prototype** and is **not affiliated with, endorsed by, or sponsored by Maroo (Hashed Open Finance), Google/A2A Project, Coinbase, or Mobile-Next**.
+It is an **independent open-source prototype** and is **not affiliated with, endorsed by, or sponsored by Maroo (Hashed Open Finance), the A2A Project, Coinbase, Mobile-Next, Anthropic/MCP, or the Foundry project**.
 
-In accordance with our open-source reuse policy, commodity protocol layers are consumed as dependencies under permissive licenses (Apache-2.0 / MIT) rather than reimplemented from scratch. Every reused third-party component, its pinned version, and its license are recorded below.
+Commodity protocol layers are consumed as dependencies under permissive licenses rather than reimplemented. Versions below are those resolved in `pnpm-lock.yaml`.
 
-## Direct Open-Source Dependencies
+## Direct npm Dependencies
 
-| Component | Package / Source | Version | License | Role in `mobile-web3` |
-| :--- | :--- | :--- | :--- | :--- |
-| **A2A JavaScript/TypeScript SDK** | `@a2a-js/sdk` (`a2aproject/a2a-js`) | `1.3.0` | Apache-2.0 | Official Agent2Agent (A2A) protocol types, Agent Card, and task messaging |
-| **Maroo Viem SDK** | `@maroo-chain/viem` | `0.9.0` | Apache-2.0 | Maroo L1 public/wallet actions, OKRW, PCL policy builder, ERC-8004 identity & reputation ABIs |
-| **Maroo Contracts** | `@maroo-chain/contracts` | `0.2.0` | Apache-2.0 | Maroo L1 precompile Solidity interfaces (OKRW, PCL, EAS, Agent, Privacy) |
-| **x402 Core SDK** | `@x402/core` (`coinbase/x402`) | `2.35.0` | Apache-2.0 | HTTP 402 Payment Required protocol types and helpers |
-| **Mobile MCP** | `@mobilenext/mobile-mcp` (`mobile-next/mobile-mcp`) | `1.0.24` | Apache-2.0 | Secondary Android/iOS device control via MCP (strictly read/navigation fallback; never moves value) |
-| **Model Context Protocol SDK** | `@modelcontextprotocol/sdk` | `^1.x` | MIT | MCP client/stdio transport for communicating with `@mobilenext/mobile-mcp` |
-| **Viem** | `viem` | `2.58.15` | MIT | EVM chain definition, ABI encoding, and RPC client |
+| Component | Package | Version | License | Used by | Role |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| A2A JavaScript SDK | `@a2a-js/sdk` (a2aproject/a2a-js) | 1.3.0 | Apache-2.0 | `packages/a2a` | A2A types, Agent Card, JSON-RPC server transport handler and client (`SendMessage`/`GetTask`/`CancelTask` and v0.3 `message/send`/`tasks/get`/`tasks/cancel`) |
+| Maroo Viem SDK | `@maroo-chain/viem` | 0.9.0 | Apache-2.0 | `packages/web3-settlement` | Maroo actions, PCL policy builder, IAgent / ERC-8004 registry discovery |
+| Maroo Contracts | `@maroo-chain/contracts` | 0.2.0 | Apache-2.0 | root workspace (Foundry remapping) | Maroo precompile Solidity interfaces (reference; `OkrwConversionPool.sol` itself has no imports) |
+| Viem | `viem` | 2.58.15 | MIT | `packages/web3-settlement` | EVM RPC client, ABI encoding, `eth_getBalance` / `getCode` |
+| x402 Core | `@x402/core` (coinbase/x402) | 2.35.0 | Apache-2.0 | `packages/web3-settlement` | HTTP 402 payment protocol types and helpers |
+| Mobile MCP | `@mobilenext/mobile-mcp` | 1.0.24 | Apache-2.0 | `packages/phone-control` | Optional secondary device control (read/navigation only) |
+| MCP TypeScript SDK | `@modelcontextprotocol/sdk` | 1.32.3 | MIT | `packages/phone-control` | MCP client / stdio transport to `mobile-mcp` |
 
-## Evaluated & Explicitly Excluded Candidates
+Development-only tooling (not redistributed): `typescript` (Apache-2.0), `tsx` (MIT), `vitest` (MIT), `@types/node` (MIT).
 
-To maintain strict license hygiene for an Apache-2.0 public repository, the following candidates were evaluated and **excluded**:
-- `@agenticprimitives/a2a`: marked `UNLICENSED` on npm — **not used**.
-- `erc-8004/erc-8004-contracts`: GitHub repository has no license file (`NONE`) — **not copied or depended on**; ERC-8004 integration uses `@maroo-chain/viem` (Apache-2.0) and clean implementations from public specifications.
-- Closed-source / proprietary phone automation apps (e.g., Click by MementoAI): **no code, branding, or assets used**.
+## External Tooling (not vendored)
 
-## Required Attributions
+| Tool | License | Role |
+| :--- | :--- | :--- |
+| Foundry (`forge`, `anvil`) | MIT OR Apache-2.0 | Compiles and tests `contracts/`; `anvil` provides the local EVM for `anvil-e2e.test.ts` |
 
-- Portions of protocol integration rely on `@a2a-js/sdk`, `@x402/core`, `@mobilenext/mobile-mcp`, `@maroo-chain/viem`, and `@maroo-chain/contracts`, each distributed under the **Apache License, Version 2.0** (https://www.apache.org/licenses/LICENSE-2.0).
-- `viem` and `@modelcontextprotocol/sdk` are distributed under the **MIT License**.
-- Full license texts for all installed npm packages are available in their respective `node_modules/<pkg>/LICENSE` files.
+**forge-std is not used.** `contracts/foundry.toml` sets `libs = []`, and `contracts/test/OkrwConversionPool.t.sol` declares the minimal `Vm` cheatcode interface it needs inline. No Foundry library code is copied into this repository.
+
+## Evaluated and Excluded
+
+- `@agenticprimitives/a2a`: `UNLICENSED` on npm, so not used.
+- `erc-8004/erc-8004-contracts`: no license file, so not copied or depended on. ERC-8004 access goes through `@maroo-chain/viem` and on-chain reads.
+- Proprietary phone-automation apps: no code, branding, or assets used.
+
+## Attributions
+
+- `@a2a-js/sdk`, `@maroo-chain/viem`, `@maroo-chain/contracts`, `@x402/core`, and `@mobilenext/mobile-mcp` are distributed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
+- `viem` and `@modelcontextprotocol/sdk` are distributed under the MIT License (https://opensource.org/license/mit).
+- Foundry is dual-licensed MIT / Apache-2.0 (https://github.com/foundry-rs/foundry).
+- Full license texts for installed packages are in `node_modules/<package>/LICENSE`.

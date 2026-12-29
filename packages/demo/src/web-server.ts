@@ -2,7 +2,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { pathToFileURL } from "node:url";
-import { DemoRuntime, createDemoRuntime, jsonReplacer, OKRW, APP_LABELS, DISCLAIMER, type DemoRuntimeOptions } from "./runtime.js";
+import { DemoRuntime, createDemoRuntime, jsonReplacer, OKRW, APP_LABELS, DISCLAIMER, formatOkrw, type DemoRuntimeOptions } from "./runtime.js";
 import type { InboundQuote, ConversionQuote } from "@mobile-web3/app2app";
 
 export interface DemoWebServer {
@@ -36,6 +36,12 @@ function parseAmount(v: unknown): bigint {
   return BigInt(s);
 }
 
+/** e.g. "100 GOLD → 1 OKRW" or "1 POINT → 1 OKRW". */
+function outboundRateLabel(sym: string, num: bigint, den: bigint): string {
+  const per = (OKRW * den) / num; // asset units per 1 OKRW
+  return per >= 1n ? `${per.toLocaleString("en-US")} ${sym} → 1 OKRW` : `1 ${sym} → ${formatOkrw((num) / den)}`;
+}
+
 export async function createDemoWebServer(opts?: DemoRuntimeOptions): Promise<DemoWebServer> {
   const runtime = await createDemoRuntime(opts);
 
@@ -62,7 +68,8 @@ export async function createDemoWebServer(opts?: DemoRuntimeOptions): Promise<De
           return json(res, 200, {
             direction, appId, quoteId: q.quoteId, symbol: q.assetSymbol, amountInOkrwMinor: q.amountInOkrwMinor,
             baseAmountOut: q.baseAmountOut, bonusAmountOut: q.bonusAmountOut, totalAmountOut: q.totalAmountOut,
-            inboundBonusBps: q.inboundBonusBps, rate: `1 OKRW → ${(OKRW * q.rateNumerator) / q.rateDenominator} ${q.assetSymbol}`,
+            inboundBonusBps: q.inboundBonusBps, rate: `1 OKRW → ${((OKRW * q.rateNumerator) / q.rateDenominator).toLocaleString("en-US")} ${q.assetSymbol} + ${q.inboundBonusBps / 100}% 보너스`,
+            amountInFormatted: formatOkrw(q.amountInOkrwMinor),
             capOkrwMinor: app.terms.maxInboundPerTxOkrwMinor, expiresAt: q.expiresAt, recipient: p.recipient, consent: p.consent,
           });
         }
@@ -70,7 +77,8 @@ export async function createDemoWebServer(opts?: DemoRuntimeOptions): Promise<De
         const q = p.quote as ConversionQuote;
         return json(res, 200, {
           direction, appId, quoteId: q.quoteId, symbol: q.assetSymbol, amountIn: q.amountIn, amountOutOkrwMinor: q.amountOutOkrwMinor,
-          rate: `1 ${q.assetSymbol} → ${Number(q.rateNumerator) / Number(q.rateDenominator) / 1e6} OKRW`,
+          rate: outboundRateLabel(q.assetSymbol, q.rateNumerator, q.rateDenominator),
+          amountOutFormatted: formatOkrw(q.amountOutOkrwMinor),
           capOkrwMinor: app.terms.maxOutboundPerTxOkrwMinor, expiresAt: q.expiresAt, recipient: p.recipient, consent: p.consent,
         });
       }
@@ -83,6 +91,13 @@ export async function createDemoWebServer(opts?: DemoRuntimeOptions): Promise<De
         const simulateFailure = body.simulateFailure === true;
         const r = p.direction === "inbound" ? await runtime.convertInbound(quoteId, token, { simulateFailure }) : await runtime.convertOutbound(quoteId, token, { simulateFailure });
         return json(res, 200, { direction: p.direction, approvalNonce: token?.nonce, ...r, state: await runtime.getState() });
+      }
+      if (path === "/api/spend") {
+        const appId = String(body.appId ?? "");
+        if (!APP_LABELS[appId]) return json(res, 400, { error: "UNKNOWN_APP" });
+        const amount = parseAmount(body.amount);
+        const r = await runtime.spendInApp(appId, amount);
+        return json(res, 200, { ok: true, appId, amount, spentFromBonus: r.spentFromBonus, spentFromAvailable: r.spentFromAvailable, balance: r.balance, state: await runtime.getState() });
       }
       if (path === "/api/a2a") {
         const r = await runtime.runA2ADelegation(String(body.appId ?? "app.hanbyeol.card"), body.amount ? parseAmount(body.amount) : 1_000n);
@@ -123,32 +138,41 @@ const PAGE = `<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Mobile-Web3 OKRW 전환 데모</title>
 <style>
-:root{--bg:#0f1320;--card:#181d2e;--line:#2a3150;--tx:#e8ebf5;--mut:#9aa3bf;--acc:#6c8cff;--ok:#3ecf8e;--bad:#ff6b6b;--warn:#f5b942}
-*{box-sizing:border-box}body{margin:0;background:#080a12;color:var(--tx);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+:root{--bg:#0f1320;--card:#171c2c;--line:#2a3150;--tx:#eef0f7;--mut:#a3abc6;--acc:#6c8cff;--ok:#3ecf8e;--bad:#ff6b6b;--warn:#f5b942;--bonus:#c792ff}
+*{box-sizing:border-box;min-width:0}html,body{overflow-x:hidden}body{margin:0;background:#080a12;color:var(--tx);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;-webkit-text-size-adjust:100%}
 .shell{max-width:430px;margin:0 auto;min-height:100vh;background:var(--bg);padding:0 14px 40px}
 @media(min-width:480px){.shell{margin:20px auto;border-radius:28px;min-height:calc(100vh - 40px);box-shadow:0 0 0 1px var(--line)}}
-.banner{position:sticky;top:0;z-index:5;margin:0 -14px 12px;padding:9px 14px;background:#3a2c08;color:#ffd77a;font-size:12px;text-align:center}
-h1{font-size:19px;margin:6px 0 12px}h2{font-size:14px;color:var(--mut);margin:18px 0 8px;font-weight:600}
+.banner{position:sticky;top:0;z-index:5;margin:0 -14px 10px;padding:8px 14px;background:#3a2c08;color:#ffd77a;font-size:12px;text-align:center}
+h1{font-size:20px;margin:4px 0 8px}h2{font-size:13px;color:var(--mut);margin:18px 0 8px;font-weight:700;letter-spacing:.02em}
+.modes{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.mode{font-size:11px;font-weight:700;border-radius:999px;padding:4px 9px;border:1px solid var(--line);color:var(--mut)}
+.mode.on{background:var(--ok);border-color:var(--ok);color:#04220f}.mode.test{border-color:#4d5a8f;color:#b9c5ff}.mode.ro{border-color:#6b5a2a;color:#f5d27a}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bal .k{font-size:12px;color:var(--mut)}.bal .v{font-size:16px;font-weight:700;margin-top:2px;word-break:break-all}
-.tabs{display:flex;background:#0b0e18;border-radius:14px;padding:4px;gap:4px}.tabs button{flex:1;border:0;border-radius:11px;padding:10px 6px;background:transparent;color:var(--mut);font-weight:700;font-size:13px}
-.tabs button.on{background:var(--acc);color:#fff}.feat{font-size:10px;background:var(--warn);color:#000;border-radius:6px;padding:1px 5px;margin-left:4px}
-label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}select,input{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0b0e18;color:var(--tx);font-size:16px}
-.btn{width:100%;margin-top:10px;padding:14px;border:0;border-radius:14px;background:var(--acc);color:#fff;font-weight:700;font-size:15px}.btn.sec{background:#273052}.btn.go{background:var(--ok);color:#04220f}.btn:disabled{opacity:.45}
-.row{display:flex;justify-content:space-between;gap:8px;padding:4px 0;font-size:13px}.row span:first-child{color:var(--mut)}.row span:last-child{text-align:right;word-break:break-all}
-.sw{display:flex;align-items:center;justify-content:space-between;margin-top:12px;font-size:13px}.sw input{width:auto;transform:scale(1.4)}
-.consent{border-color:var(--warn)}.hide{display:none}.res{margin-top:10px;padding:10px;border-radius:12px;font-size:13px;white-space:pre-wrap;word-break:break-all}.res.ok{background:#0f2e22}.res.bad{background:#3a1416}
-.list{display:flex;flex-direction:column;gap:6px}.item{background:#0b0e18;border-radius:12px;padding:9px;font-size:12px}.badge{display:inline-block;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:700;margin-right:6px}.b-ok{background:var(--ok);color:#04220f}.b-bad{background:var(--bad);color:#fff}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.k{font-size:12px;color:var(--mut)}.v{font-size:17px;font-weight:800;margin-top:2px;overflow-wrap:anywhere}
+.app{margin-top:8px}.app .hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.app .nm{font-weight:800}.app .tot{font-size:12px;color:var(--mut)}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.pill{border-radius:12px;padding:8px 10px;background:#0b0e18}.pill .v{font-size:16px}
+.pill.conv{border-left:3px solid var(--ok)}.pill.bon{border-left:3px solid var(--bonus)}.tag{display:inline-block;font-size:10px;font-weight:800;border-radius:6px;padding:1px 6px}
+.tag.conv{background:var(--ok);color:#04220f}.tag.bon{background:var(--bonus);color:#1d0636}
+.dirs{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dir{border:1px solid var(--line);background:#0b0e18;color:var(--tx);border-radius:14px;padding:10px;text-align:left;font:inherit}
+.dir b{display:block;font-size:14px}.dir span{display:block;font-size:11px;color:var(--mut);margin-top:3px}.dir.on{border-color:var(--acc);background:#1c2550;box-shadow:0 0 0 1px var(--acc) inset}
+label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}select,input[type=text]{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0b0e18;color:var(--tx);font-size:16px}
+.btn{width:100%;margin-top:10px;padding:14px;border:0;border-radius:14px;background:var(--acc);color:#fff;font-weight:800;font-size:15px}.btn.sec{background:#273052}.btn.go{background:var(--ok);color:#04220f}.btn.bon{background:var(--bonus);color:#1d0636}.btn:disabled{opacity:.45}
+.row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px;border-bottom:1px dashed #262c45}.row:last-child{border:0}.row span:first-child{color:var(--mut);flex:none}.row span:last-child{text-align:right;overflow-wrap:anywhere}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;font-size:13px}.sw input{transform:scale(1.4)}
+.note{font-size:11px;color:var(--mut);margin-top:6px}.consent{border-color:var(--warn)}.hide{display:none}
+.res{margin-top:10px;padding:10px;border-radius:12px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}.res.ok{background:#0f2e22}.res.bad{background:#3a1416}
+.list{display:flex;flex-direction:column;gap:6px}.item{background:#0b0e18;border-radius:12px;padding:9px;font-size:12px;overflow-wrap:anywhere}.badge{display:inline-block;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:800;margin-right:6px}.b-ok{background:var(--ok);color:#04220f}.b-bad{background:var(--bad);color:#fff}
 .mut{color:var(--mut);font-size:11px}
 </style></head><body><div class="shell">
 <div class="banner">${DISCLAIMER}</div>
 <h1>앱 포인트 ⇄ OKRW 전환</h1>
-<div class="grid" id="bals"></div>
-<h2>방향 전환</h2>
-<div class="tabs"><button id="t-in" class="on">OKRW → 앱 포인트/골드<span class="feat">+보너스</span></button><button id="t-out">앱 포인트/골드 → OKRW</button></div>
+<div class="modes"><span class="mode on" id="m-mode">● Local Simulation (활성)</span><span class="mode test">Anvil EVM · 테스트 E2E 검증</span><span class="mode ro">Maroo Testnet · 읽기 전용</span></div>
+<div class="grid" id="wallet"></div>
+<div id="apps"></div>
+<h2>전환 방향</h2>
+<div class="dirs"><button class="dir on" id="t-in"><b>OKRW → 앱</b><span>기본분 전환 가능 + 보너스(앱 내 전용)</span></button><button class="dir" id="t-out"><b>앱 → OKRW</b><span>전환 가능 잔액만 출금</span></button></div>
 <div class="card" style="margin-top:10px">
-<label>앱 선택</label><select id="app"><option value="app.starlight.quest">별빛 퀘스트 · GOLD</option><option value="app.hanbyeol.card">한별 카드 · POINT</option></select>
-<label id="amtLbl">금액 (OKRW)</label><input id="amt" inputmode="numeric" value="1000">
+<label for="app">앱 선택</label><select id="app"><option value="app.starlight.quest">별빛 퀘스트 · GOLD (100 GOLD = 1 OKRW)</option><option value="app.hanbyeol.card">한별 카드 · POINT (1 POINT = 1 OKRW)</option></select>
+<label for="amt" id="amtLbl">금액 (OKRW)</label><input type="text" id="amt" inputmode="numeric" value="1000">
 <div class="sw"><span>실패 시뮬레이션 (자동 보상/환불 테스트)</span><input type="checkbox" id="fail"></div>
 <button class="btn" id="quote">견적 받기</button>
 </div>
@@ -158,37 +182,43 @@ label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}select,inp
 <button class="btn go" id="go">동의 및 전환 실행</button>
 </div>
 <div id="result"></div>
+<h2>앱 내 사용</h2>
+<div class="card"><label for="spendAmt">사용 금액 (선택한 앱 단위)</label><input type="text" id="spendAmt" inputmode="numeric" value="500">
+<button class="btn bon" id="spend">앱 내에서 사용하기</button><div class="note">보너스(앱 내 전용)가 먼저 차감되고, 부족분만 전환 가능 잔액에서 차감됩니다.</div></div>
 <h2>에이전트 & 안전 테스트</h2>
-<button class="btn sec" id="a2a">A2A 에이전트 대리 요청</button>
+<button class="btn sec" id="a2a">A2A 에이전트 대리 요청 (@a2a-js/sdk)</button>
 <button class="btn sec" id="sc">화면 제어 가치 이동 차단 테스트</button>
-<h2>Ed25519 서명 영수증 & 감사 로그</h2>
-<div class="list" id="receipts"></div><div class="list" id="audit" style="margin-top:8px"></div>
+<h2>Ed25519 서명 영수증</h2><div class="list" id="receipts"></div>
+<h2>감사 로그</h2><div class="list" id="audit"></div>
 </div>
 <script>
-const $=id=>document.getElementById(id);let dir="inbound",q=null,timer=null;
-const okrw=m=>{m=BigInt(m);const w=(m/1000000n).toLocaleString("en-US");const f=(m%1000000n).toString().padStart(6,"0").replace(/0+$/,"");return w+(f?"."+f:"")+" OKRW"};
+const $=id=>document.getElementById(id);let dir="inbound",q=null,timer=null;const W=10n**18n;
+const okrw=m=>{m=BigInt(m);const n=m<0n;if(n)m=-m;const w=(m/W).toLocaleString("en-US");const f=(m%W).toString().padStart(18,"0").slice(0,6).replace(/0+$/,"");return (n?"-":"")+w+(f?"."+f:"")+" OKRW"};
 const num=v=>BigInt(v).toLocaleString("en-US");const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 async function api(p,b){const r=await fetch(p,b===undefined?{}:{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(b)});return r.json()}
 function render(s){
- $("bals").innerHTML=[["사용자 OKRW 지갑",okrw(s.userOkrw)],["Maroo 발행자 전환 풀",okrw(s.issuerPool)]].concat(s.apps.map(a=>[a.name+" ("+a.symbol+")",num(a.available)+(a.held!=="0"?" · 보류 "+num(a.held):"")])).map(([k,v])=>'<div class="card bal"><div class="k">'+k+'</div><div class="v">'+v+'</div></div>').join("");
+ $("m-mode").textContent=s.mode==="maroo-local-simulation"?"● Local Simulation (활성)":"● "+s.mode;
+ $("wallet").innerHTML=[["내 OKRW 지갑",okrw(s.userOkrw)],["발행자 전환 풀",okrw(s.issuerPool)]].map(([k,v])=>'<div class="card"><div class="k">'+k+'</div><div class="v">'+v+'</div></div>').join("");
+ $("apps").innerHTML=s.apps.map(a=>'<div class="card app"><div class="hd"><span class="nm">'+esc(a.name)+' · '+esc(a.symbol)+'</span><span class="tot">총 '+num(a.totalSpendable)+(a.held!=="0"?' · 보류 '+num(a.held):'')+'</span></div><div class="split"><div class="pill conv"><span class="tag conv">전환 가능</span><div class="v">'+num(a.available)+'</div></div><div class="pill bon"><span class="tag bon">보너스(앱 내 전용)</span><div class="v">'+num(a.bonus)+'</div></div></div></div>').join("");
  $("receipts").innerHTML=s.receipts.map(e=>'<div class="item"><span class="badge '+(e.verified?"b-ok":"b-bad")+'">'+(e.verified?"서명 검증됨":"검증 실패")+'</span>'+esc(e.label)+'<div class="mut">'+esc(e.receipt.receiptId)+' · '+esc(e.receipt.action)+'</div></div>').join("")||'<div class="mut">아직 영수증이 없습니다</div>';
  $("audit").innerHTML=s.audit.map(a=>'<div class="item"><span class="badge '+(a.ok?"b-ok":"b-bad")+'">'+esc(a.kind)+'</span>'+esc(a.message)+'</div>').join("");
 }
 async function refresh(){render(await api("/api/state"))}
-function setDir(d){dir=d;$("t-in").classList.toggle("on",d==="inbound");$("t-out").classList.toggle("on",d==="outbound");$("amtLbl").textContent=d==="inbound"?"금액 (OKRW)":"금액 (앱 포인트/골드)";$("amt").value=d==="inbound"?"1000":"2000";hideQ()}
+function setDir(d){dir=d;$("t-in").classList.toggle("on",d==="inbound");$("t-out").classList.toggle("on",d==="outbound");$("amtLbl").textContent=d==="inbound"?"금액 (OKRW)":"금액 (전환 가능 앱 포인트/골드)";$("amt").value=d==="inbound"?"1000":"2000";hideQ()}
 function hideQ(){q=null;$("consent").classList.add("hide");clearInterval(timer)}
 function show(ok,t){$("result").innerHTML='<div class="res '+(ok?"ok":"bad")+'">'+esc(t)+'</div>'}
 $("t-in").onclick=()=>setDir("inbound");$("t-out").onclick=()=>setDir("outbound");$("app").onchange=hideQ;
 $("quote").onclick=async()=>{q=await api("/api/quote",{direction:dir,appId:$("app").value,amount:$("amt").value});if(q.error){show(false,q.error);return hideQ()}
- const rows=q.direction==="inbound"?[["방향","인바운드 (OKRW → "+q.symbol+")"],["앱",$("app").selectedOptions[0].text],["지불",okrw(q.amountInOkrwMinor)],["환율",q.rate],["기본 지급",num(q.baseAmountOut)+" "+q.symbol],["인바운드 보너스","+"+(q.inboundBonusBps/100)+"% ("+num(q.bonusAmountOut)+")"],["총 수령",num(q.totalAmountOut)+" "+q.symbol],["1회 한도",okrw(q.capOkrwMinor)],["수신자 (앱 풀)",q.recipient]]
- :[["방향","아웃바운드 ("+q.symbol+" → OKRW)"],["앱",$("app").selectedOptions[0].text],["차감",num(q.amountIn)+" "+q.symbol],["환율",q.rate],["수령",okrw(q.amountOutOkrwMinor)],["1회 한도",okrw(q.capOkrwMinor)],["수신자 (내 지갑)",q.recipient]];
+ const rows=q.direction==="inbound"?[["방향","OKRW → "+q.symbol],["지불",okrw(q.amountInOkrwMinor)],["환율",q.rate],["전환 가능 (기본)",num(q.baseAmountOut)+" "+q.symbol],["보너스(앱 내 전용)","+"+num(q.bonusAmountOut)+" "+q.symbol],["총 수령",num(q.totalAmountOut)+" "+q.symbol],["1회 한도",okrw(q.capOkrwMinor)],["수신자 (앱 풀)",q.recipient]]
+ :[["방향",q.symbol+" → OKRW"],["차감 (전환 가능)",num(q.amountIn)+" "+q.symbol],["환율",q.rate],["수령",okrw(q.amountOutOkrwMinor)],["1회 한도",okrw(q.capOkrwMinor)],["수신자 (내 지갑)",q.recipient]];
  rows.push(["견적 만료",'<span id="cd"></span>']);$("qrows").innerHTML=rows.map(([k,v])=>'<div class="row"><span>'+k+'</span><span>'+(k==="견적 만료"?v:esc(v))+'</span></div>').join("");$("consent").classList.remove("hide");$("go").disabled=false;
  clearInterval(timer);const tick=()=>{const s=Math.max(0,Math.round((q.expiresAt-Date.now())/1000));$("cd").textContent=s+"초";if(!s){$("go").disabled=true;clearInterval(timer)}};tick();timer=setInterval(tick,1000)};
 $("go").onclick=async()=>{if(!q)return;$("go").disabled=true;const r=await api("/api/convert",{quoteId:q.quoteId,simulateFailure:$("fail").checked});hideQ();
- if(r.ok)show(true,r.direction==="inbound"?"✅ 적립 완료: +"+num(r.credit.amountCredited)+"\\n결제 tx "+r.paymentTxHash+"\\n영수증 서명 검증: "+r.receiptVerified:"✅ 정산 완료 (hold → settle → commit)\\ntx "+r.txHash+"\\n영수증 서명 검증: "+r.receiptVerified);
- else show(r.compensated===true,(r.compensated?"♻️ 실패 → 자동 보상 완료 ("+(r.direction==="inbound"?"OKRW 환불":"홀드 해제")+")\\n":"❌ 실패\\n")+r.error+(r.refundTxHash?"\\n환불 tx "+r.refundTxHash:""));if(r.state)render(r.state)};
-$("a2a").onclick=async()=>{const r=await api("/api/a2a",{appId:"app.hanbyeol.card",amount:"1000"});show(r.ok,r.error?r.error:"🤖 Agent Card: "+r.agentCardName+"\\n견적 "+okrw(r.quote.okrwAmount)+" · 한도 초과 요청: "+r.overLimitError+"\\n서명 전환: "+(r.convertOk?"완료":"실패")+"\\n재전송 공격: "+(r.replayBlocked?"차단 ("+r.replayReason+")":"허용"));if(r.state)render(r.state)};
-$("sc").onclick=async()=>{const r=await api("/api/screen-control",{});show(r.ok,r.error?r.error:"🛡️ 화면 제어 가치 이동 "+(r.ok?"모두 차단":"차단 실패")+"\\n"+r.attempts.map(a=>"· "+a.message.split(":")[0]).join("\\n")+"\\nIFC 프롬프트로 전달: "+r.ifc.allowed.join(",")+" / 차단: "+r.ifc.redacted.map(x=>x.sensitivity).join(","));if(r.state)render(r.state)};
+ if(r.ok)show(true,r.direction==="inbound"?"적립 완료: +"+num(r.credit.amountCredited)+" (보너스 포함)\\n결제 tx "+r.paymentTxHash+"\\n영수증 서명 검증: "+r.receiptVerified:"정산 완료 (hold → settle → commit)\\ntx "+r.txHash+"\\n영수증 서명 검증: "+r.receiptVerified);
+ else show(r.compensated===true,(r.compensated?"실패 → 자동 보상 완료 ("+(r.direction==="inbound"?"OKRW 환불":"홀드 해제")+")\\n":"실패\\n")+r.error+(r.refundTxHash?"\\n환불 tx "+r.refundTxHash:""));if(r.state)render(r.state)};
+$("spend").onclick=async()=>{const r=await api("/api/spend",{appId:$("app").value,amount:$("spendAmt").value});if(!r.ok)return show(false,r.error);show(true,"앱 내 사용 완료\\n보너스에서 차감: "+num(r.spentFromBonus)+"\\n전환 가능 잔액에서 차감: "+num(r.spentFromAvailable));render(r.state)};
+$("a2a").onclick=async()=>{const r=await api("/api/a2a",{appId:"app.hanbyeol.card",amount:"1000"});show(r.ok,r.error?r.error:"Agent Card: "+r.agentCardName+"\\n견적 "+okrw(r.quote.okrwAmount)+" · 한도 초과 요청: "+r.overLimitError+"\\n서명 전환: "+(r.convertOk?"완료":"실패")+"\\n재전송 공격: "+(r.replayBlocked?"차단 ("+r.replayReason+")":"허용"));if(r.state)render(r.state)};
+$("sc").onclick=async()=>{const r=await api("/api/screen-control",{});show(r.ok,r.error?r.error:"화면 제어 가치 이동 "+(r.ok?"모두 차단":"차단 실패")+"\\n"+r.attempts.map(a=>"· "+a.message.split(":")[0]).join("\\n")+"\\nIFC 전달: "+r.ifc.allowed.join(",")+" / 차단: "+r.ifc.redacted.map(x=>x.sensitivity).join(","));if(r.state)render(r.state)};
 refresh();
 </script></body></html>`;
 

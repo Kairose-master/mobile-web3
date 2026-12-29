@@ -1,3 +1,6 @@
+export const OKRW_DECIMALS = 18;
+export const ONE_OKRW_WEI = 10n ** 18n;
+
 export type ValueAssetSymbol = "GOLD" | "POINT" | (string & {});
 
 export interface ValueAppManifest {
@@ -6,7 +9,7 @@ export interface ValueAppManifest {
   fictional: true;
   assetSymbol: ValueAssetSymbol;
   assetDecimals: number;
-  okrwDecimals: 6;
+  okrwDecimals: number;
   publicKeyPem: string;
   capabilities: ["balance", "quote", "hold", "commit", "release", "credit"];
 }
@@ -64,7 +67,10 @@ export interface ValueBalance {
   appId: string;
   userId: string;
   assetSymbol: ValueAssetSymbol;
+  /** Convertible balance (may be quoted/held/converted outbound). */
   available: bigint;
+  /** Non-convertible promotional balance (spendable in-app only). */
+  bonus: bigint;
   held: bigint;
 }
 
@@ -109,6 +115,10 @@ export interface PartnerValueApp {
   credit(input: { quoteId: string; paymentTxHash: string; idempotencyKey: string; now?: number }): Promise<ValueCredit>;
   /** Optional lookup used by coordinators to validate inbound quotes. */
   getInboundQuoteById?(quoteId: string): Promise<InboundQuote | undefined>;
+  /** Spend in-app: bonus first, then available. */
+  spendInApp?(input: { userId: string; amount: bigint }): Promise<{ spentFromBonus: bigint; spentFromAvailable: bigint; balance: ValueBalance }>;
+  /** Reconciliation lookup for credit outcomes. */
+  getCreditStatus?(idempotencyKey: string): Promise<{ status: "credited" | "not_found" | "failed" | "unknown"; credit?: ValueCredit }>;
 }
 
 export interface OkrwPoolSettler {
@@ -136,4 +146,7 @@ export interface OkrwPoolSettler {
     reason: string;
     idempotencyKey: string;
   }): Promise<{ txHash: `0x${string}`; mode: SettlementMode }>;
+  getOutboundSettlementStatus?(idempotencyKey: string): Promise<{ status: "settled" | "not_found" | "failed" | "unknown"; txHash?: `0x${string}` }>;
+  releaseInbound?(input: { appId: string; quoteId: string; idempotencyKey: string }): Promise<{ txHash: `0x${string}`; mode: SettlementMode }>;
+  getInboundEscrowStatus?(idempotencyKey: string): Promise<{ status: "none" | "escrowed" | "released" | "refunded" | "unknown" }>;
 }

@@ -32,16 +32,18 @@ import {
   type ConversionInput,
 } from "@mobile-web3/a2a";
 import { PhoneAgentController, MockPhoneDriver, DeterministicLocalPlanner } from "@mobile-web3/phone-control";
-import { MarooLocalSimulatorAdapter } from "@mobile-web3/web3-settlement";
+import { MarooLocalSimulatorAdapter, ONE_OKRW_WEI } from "@mobile-web3/web3-settlement";
 import type { ContextItem } from "@mobile-web3/shared";
 
 type Addr = `0x${string}`;
 
-export const OKRW = 1_000_000n;
+/** Native OKRW has 18 decimals: 1 OKRW = 10n ** 18n wei. */
+export { ONE_OKRW_WEI };
+export const OKRW = ONE_OKRW_WEI;
 export const USER_ID = "user-demo";
 export const USER_WALLET: Addr = `0x${"a1".repeat(20)}`;
 export const ISSUER_ADDRESS: Addr = `0x${"1e".repeat(20)}`;
-export const INITIAL_USER_OKRW = 50_000n * OKRW; // 50,000 OKRW = 50_000_000_000n minor
+export const INITIAL_USER_OKRW = 50_000n * OKRW; // 50,000 OKRW in wei
 export const INITIAL_POOL_OKRW = 1_000_000n * OKRW;
 export const STARLIGHT_ID = "app.starlight.quest";
 export const HANBYEOL_ID = "app.hanbyeol.card";
@@ -52,11 +54,12 @@ export const APP_LABELS: Record<string, { ko: string; en: string; symbol: string
   [HANBYEOL_ID]: { ko: "한별 카드", en: "Hanbyeol Card", symbol: "POINT" },
 };
 
-export function formatOkrw(minor: bigint): string {
-  const neg = minor < 0n;
-  const a = neg ? -minor : minor;
+/** Formats 18-decimal OKRW wei for humans, e.g. 1000n * 10n**18n -> "1,000 OKRW" (max 6 fraction digits). */
+export function formatOkrw(wei: bigint): string {
+  const neg = wei < 0n;
+  const a = neg ? -wei : wei;
   const whole = (a / OKRW).toLocaleString("en-US");
-  const frac = (a % OKRW).toString().padStart(6, "0").replace(/0+$/, "");
+  const frac = (a % OKRW).toString().padStart(18, "0").slice(0, 6).replace(/0+$/, "");
   return `${neg ? "-" : ""}${whole}${frac ? "." + frac : ""} OKRW`;
 }
 
@@ -130,6 +133,7 @@ export interface DemoRuntimeOptions {
   maxPerTxOkrwMinor?: bigint;
   maxPerPeriodOkrwMinor?: bigint;
   agentMaxOkrwMinor?: bigint;
+  agentMaxWindowOkrwMinor?: bigint;
 }
 
 export class DemoRuntime {
@@ -184,6 +188,9 @@ export class DemoRuntime {
       agentId: this.conversionAgentId,
       keyPair: this.a2aServerKeys,
       maxOkrwPerConversion: opts.agentMaxOkrwMinor ?? 10_000n * OKRW,
+      maxOkrwPerWindow: opts.agentMaxWindowOkrwMinor ?? 30_000n * OKRW,
+      windowMs: 10 * 60_000,
+      trustedApprovalAuthorityPublicKeyPem: this.authority.publicKeyPem,
       trustedSenders: { [this.personalAgentId]: this.personalAgentKeys.publicKeyPem },
       handlers: {
         quote: (input) => this.a2aQuote(input),
@@ -237,8 +244,12 @@ export class DemoRuntime {
         appId: app.manifest.appId,
         name: APP_LABELS[app.manifest.appId].ko,
         symbol: b.assetSymbol,
+        /** Convertible (전환 가능) balance. */
         available: b.available,
+        /** Non-convertible promotional bonus (보너스, 앱 내 전용). */
+        bonus: b.bonus,
         held: b.held,
+        totalSpendable: b.available + b.bonus,
         appPool: await this.sim.getOkrwBalance(app.terms.appPoolAddress),
       });
     }
@@ -323,6 +334,16 @@ export class DemoRuntime {
     return { ...r, receiptVerified: e?.verified };
   }
 
+  // ---------- In-app spend (bonus first) ----------
+  async spendInApp(appId: string, amount: bigint) {
+    if (amount <= 0n) throw new Error("INVALID_AMOUNT");
+    const app = this.app(appId);
+    const r = await app.spendInApp({ userId: USER_ID, amount });
+    const sym = APP_LABELS[appId].symbol;
+    this.log("spend", `${APP_LABELS[appId].ko} 앱 내 사용 ${amount} ${sym}: 보너스 ${r.spentFromBonus} → 전환 가능 ${r.spentFromAvailable}`, true);
+    return r;
+  }
+
   // ---------- A2A ----------
   private async a2aQuote(input: ConversionInput): Promise<QuoteResult> {
     const existing = input.approvalToken ? this.agentApprovals.get(input.approvalToken.tokenId) : undefined;
@@ -371,7 +392,7 @@ export class DemoRuntime {
       const convertRes = await client.postEnvelope(env as never);
       const replayRes = await client.postEnvelope(env as never);
       const ok = card.name.length > 0 && quoteRes.ok && convertRes.ok && !replayRes.ok && !overLimit.ok;
-      this.log("a2a", `A2A 대리 요청: 견적 ${quote.okrwAmount} minor, 전환 ${convertRes.ok ? "완료" : "실패"}, 재전송 ${replayRes.ok ? "허용(!)" : "차단"}`, ok);
+      this.log("a2a", `A2A 대리 요청: 견적 ${formatOkrw(BigInt(quote.okrwAmount))}, 전환 ${convertRes.ok ? "완료" : "실패"}, 재전송 ${replayRes.ok ? "허용(!)" : "차단"}`, ok);
       return {
         ok,
         agentCardName: card.name,
@@ -447,30 +468,30 @@ export async function runAllScenarios(rt: DemoRuntime): Promise<ScenarioResult[]
   // 1. Inbound featured.
   {
     const okrwBefore = await rt.sim.getOkrwBalance(USER_WALLET);
-    const goldBefore = (await bal(STARLIGHT_ID)).available;
+    const before = await bal(STARLIGHT_ID);
     const p = await rt.quoteInbound(STARLIGHT_ID, 1_000n * OKRW);
     const q = p.quote as InboundQuote;
     const token = rt.approve(q.quoteId);
     const r = await rt.convertInbound(q.quoteId, token);
-    const goldAfter = (await bal(STARLIGHT_ID)).available;
+    const after = await bal(STARLIGHT_ID);
     const okrwAfter = await rt.sim.getOkrwBalance(USER_WALLET);
     out.push({
-      id: 1, title: "[FEATURED INBOUND] 외부 OKRW 1,000 → 별빛 퀘스트 GOLD (+10% 보너스)",
-      pass: r.ok && q.totalAmountOut === 11_000n && goldAfter - goldBefore === 11_000n && okrwBefore - okrwAfter === 1_000n * OKRW && r.receiptVerified === true && rt.authority.isSpent(token.nonce),
-      details: { baseGold: q.baseAmountOut, bonusGold: q.bonusAmountOut, totalGold: q.totalAmountOut, okrwSpent: formatOkrw(okrwBefore - okrwAfter), consentBoundTo: p.consent, receiptVerified: r.receiptVerified, paymentTx: r.ok ? r.paymentTxHash : undefined },
+      id: 1, title: "[FEATURED INBOUND] 외부 OKRW 1,000 → 별빛 퀘스트 GOLD (100,000 전환 가능 + 10,000 보너스)",
+      pass: r.ok && q.baseAmountOut === 100_000n && q.bonusAmountOut === 10_000n && after.available - before.available === 100_000n && after.bonus - before.bonus === 10_000n && okrwBefore - okrwAfter === 1_000n * OKRW && r.receiptVerified === true && rt.authority.isSpent(token.nonce),
+      details: { baseGoldConvertible: q.baseAmountOut, bonusGoldNonConvertible: q.bonusAmountOut, totalGold: q.totalAmountOut, okrwSpent: formatOkrw(okrwBefore - okrwAfter), consentBoundTo: p.consent, receiptVerified: r.receiptVerified, paymentTx: r.ok ? r.paymentTxHash : undefined },
     });
   }
   // 2. Inbound failure + automatic refund.
   {
     const okrwBefore = await rt.sim.getOkrwBalance(USER_WALLET);
-    const ptsBefore = (await bal(HANBYEOL_ID)).available;
+    const ptsBefore = await bal(HANBYEOL_ID);
     const p = await rt.quoteInbound(HANBYEOL_ID, 500n * OKRW);
     const r = await rt.convertInbound(p.quote.quoteId, rt.approve(p.quote.quoteId), { simulateFailure: true });
     const okrwAfter = await rt.sim.getOkrwBalance(USER_WALLET);
-    const ptsAfter = (await bal(HANBYEOL_ID)).available;
+    const ptsAfter = await bal(HANBYEOL_ID);
     out.push({
       id: 2, title: "[INBOUND FAILURE] 한별 카드 credit() 실패 → OKRW 자동 환불",
-      pass: !r.ok && r.compensated === true && okrwAfter === okrwBefore && ptsAfter === ptsBefore && r.receiptVerified === true,
+      pass: !r.ok && r.compensated === true && okrwAfter === okrwBefore && ptsAfter.available === ptsBefore.available && ptsAfter.bonus === ptsBefore.bonus && r.receiptVerified === true,
       details: { error: r.ok ? undefined : r.error, compensated: r.ok ? undefined : r.compensated, refundTx: r.ok ? undefined : r.refundTxHash, okrwUnchanged: okrwAfter === okrwBefore, receiptVerified: r.receiptVerified },
     });
   }

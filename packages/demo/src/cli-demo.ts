@@ -11,7 +11,7 @@ export async function runCliDemo(print: (s: string) => void = console.log): Prom
   print("═".repeat(72));
   const s0 = await rt.getState();
   print(`초기 상태: 사용자 지갑 ${formatOkrw(s0.userOkrw)} · 발행자 전환 풀 ${formatOkrw(s0.issuerPool)}`);
-  for (const a of s0.apps) print(`  - ${a.name}: ${a.available.toLocaleString("en-US")} ${a.symbol}`);
+  for (const a of s0.apps) print(`  - ${a.name}: ${a.available.toLocaleString("en-US")} ${a.symbol} 전환 가능 + ${a.bonus.toLocaleString("en-US")} 보너스(앱 내 전용)`);
 
   const results = await runAllScenarios(rt);
   for (const r of results) {
@@ -28,7 +28,7 @@ export async function runCliDemo(print: (s: string) => void = console.log): Prom
   print("");
   print("─".repeat(72));
   print(`최종 상태: 사용자 지갑 ${formatOkrw(s1.userOkrw)} · 발행자 전환 풀 ${formatOkrw(s1.issuerPool)}`);
-  for (const a of s1.apps) print(`  - ${a.name}: ${a.available.toLocaleString("en-US")} ${a.symbol} (보류 ${a.held})`);
+  for (const a of s1.apps) print(`  - ${a.name}: ${a.available.toLocaleString("en-US")} ${a.symbol} 전환 가능 + ${a.bonus.toLocaleString("en-US")} 보너스(앱 내 전용) (보류 ${a.held})`);
   print(`Ed25519 서명 영수증 ${s1.receipts.length}건 · 모두 검증됨: ${s1.receipts.every((e) => e.verified)}`);
   const allPassed = results.every((r) => r.pass);
   const summary = { allPassed, passed: results.filter((r) => r.pass).length, total: results.length, mode: s1.mode, scenarios: results.map((r) => ({ id: r.id, pass: r.pass })) };

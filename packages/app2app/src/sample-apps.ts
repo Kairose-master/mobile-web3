@@ -1,4 +1,5 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { OKRW_DECIMALS, ONE_OKRW_WEI } from "./value-interface.js";
 import type { AppConversionTerms, ConversionQuote, InboundQuote, ValueCredit, PartnerValueApp, ValueAppManifest, ValueBalance, ValueHold } from "./value-interface.js";
 
 export interface SampleValueAppConfig {
@@ -12,6 +13,17 @@ export interface SampleValueAppConfig {
 
 const clone = <T>(h: T): T => ({ ...h });
 
+/** Validates rates and enforces the no-arbitrage invariant (round-trip <= 1.0). */
+export function validateConversionTerms(terms: AppConversionTerms): void {
+  for (const k of ["inboundRateNumerator", "inboundRateDenominator", "outboundRateNumerator", "outboundRateDenominator"] as const) {
+    if (typeof terms[k] !== "bigint" || terms[k] <= 0n) throw new Error(`INVALID_RATE_CONFIG: ${k} must be > 0`);
+  }
+  if (!Number.isInteger(terms.inboundBonusBps) || terms.inboundBonusBps < 0 || terms.inboundBonusBps > 5000)
+    throw new Error("INVALID_BONUS_CONFIG: inboundBonusBps must be an integer in 0..5000");
+  if (terms.inboundRateNumerator * terms.outboundRateNumerator > terms.inboundRateDenominator * terms.outboundRateDenominator)
+    throw new Error("ARBITRAGE_RATE_CONFIG_REJECTED: round-trip rate exceeds 1.0");
+}
+
 /** In-memory fictional partner app implementing the App2App Value Interface. */
 export class InMemoryValueApp implements PartnerValueApp {
   readonly manifest: ValueAppManifest;
@@ -20,7 +32,7 @@ export class InMemoryValueApp implements PartnerValueApp {
   private readonly credits = new Map<string, ValueCredit>();
   private readonly creditByQuote = new Map<string, string>();
   private nextCreditFailure?: string;
-  private readonly balances = new Map<string, { available: bigint; held: bigint }>();
+  private readonly balances = new Map<string, { available: bigint; bonus: bigint; held: bigint }>();
   private readonly quotes = new Map<string, ConversionQuote>();
   private readonly holds = new Map<string, ValueHold>();
   private readonly holdByKey = new Map<string, string>();
@@ -28,29 +40,30 @@ export class InMemoryValueApp implements PartnerValueApp {
   private readonly finalizeKeys = new Map<string, string>();
 
   constructor(private readonly cfg: SampleValueAppConfig) {
+    validateConversionTerms(cfg.terms);
     this.manifest = {
       appId: cfg.appId,
       displayName: cfg.displayName,
       fictional: true,
       assetSymbol: cfg.assetSymbol,
       assetDecimals: 0,
-      okrwDecimals: 6,
+      okrwDecimals: OKRW_DECIMALS,
       publicKeyPem: generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "pem" }).toString(),
       capabilities: ["balance", "quote", "hold", "commit", "release", "credit"],
     };
     this.terms = { ...cfg.terms };
-    for (const [u, v] of Object.entries(cfg.initialBalances)) this.balances.set(u, { available: v, held: 0n });
+    for (const [u, v] of Object.entries(cfg.initialBalances)) this.balances.set(u, { available: v, bonus: 0n, held: 0n });
   }
 
   private acct(userId: string) {
     let a = this.balances.get(userId);
-    if (!a) { a = { available: 0n, held: 0n }; this.balances.set(userId, a); }
+    if (!a) { a = { available: 0n, bonus: 0n, held: 0n }; this.balances.set(userId, a); }
     return a;
   }
 
   async getBalance(userId: string): Promise<ValueBalance> {
     const a = this.acct(userId);
-    return { appId: this.cfg.appId, userId, assetSymbol: this.cfg.assetSymbol, available: a.available, held: a.held };
+    return { appId: this.cfg.appId, userId, assetSymbol: this.cfg.assetSymbol, available: a.available, bonus: a.bonus, held: a.held };
   }
 
   async getQuote({ userId, amountIn, now }: { userId: string; amountIn: bigint; now?: number }): Promise<ConversionQuote> {
@@ -119,7 +132,9 @@ export class InMemoryValueApp implements PartnerValueApp {
       this.nextCreditFailure = undefined;
       throw new Error(reason);
     }
-    this.acct(q.userId).available += q.totalAmountOut;
+    const acct = this.acct(q.userId);
+    acct.available += q.baseAmountOut; // convertible
+    acct.bonus += q.bonusAmountOut; // non-convertible promotional
     const c: ValueCredit = {
       creditId: `c-${randomUUID()}`, quoteId, appId: q.appId, userId: q.userId, amountCredited: q.totalAmountOut,
       paymentTxHash, idempotencyKey, status: "credited", createdAt: t,
@@ -127,6 +142,23 @@ export class InMemoryValueApp implements PartnerValueApp {
     this.credits.set(idempotencyKey, c);
     this.creditByQuote.set(quoteId, idempotencyKey);
     return { ...c };
+  }
+
+  async getCreditStatus(idempotencyKey: string): Promise<{ status: "credited" | "not_found" | "failed" | "unknown"; credit?: ValueCredit }> {
+    const c = this.credits.get(idempotencyKey);
+    return c ? { status: "credited", credit: { ...c } } : { status: "not_found" };
+  }
+
+  /** In-app spend: draws from non-convertible bonus first, then convertible available. */
+  async spendInApp({ userId, amount }: { userId: string; amount: bigint }): Promise<{ spentFromBonus: bigint; spentFromAvailable: bigint; balance: ValueBalance }> {
+    if (typeof amount !== "bigint" || amount <= 0n) throw new Error("INVALID_AMOUNT");
+    const a = this.acct(userId);
+    if (a.bonus + a.available < amount) throw new Error("INSUFFICIENT_BALANCE");
+    const spentFromBonus = a.bonus < amount ? a.bonus : amount;
+    const spentFromAvailable = amount - spentFromBonus;
+    a.bonus -= spentFromBonus;
+    a.available -= spentFromAvailable;
+    return { spentFromBonus, spentFromAvailable, balance: await this.getBalance(userId) };
   }
 
   async hold({ quoteId, idempotencyKey, now }: { quoteId: string; idempotencyKey: string; now?: number }): Promise<ValueHold> {
@@ -187,20 +219,20 @@ export class InMemoryValueApp implements PartnerValueApp {
   }
 }
 
-const OKRW = 1_000_000n;
+const OKRW = ONE_OKRW_WEI;
 
 /**
- * Fictional RPG "Starlight Quest (별빛 퀘스트)".
- * Inbound: 1 OKRW -> 10 GOLD + 10% bonus (11 GOLD), cap 100,000 OKRW/tx.
- * Outbound: 10 GOLD -> 1 OKRW, cap 50,000 OKRW/tx.
+ * Fictional RPG "Starlight Quest (별빛 퀘스트)". 18-decimal OKRW wei.
+ * Inbound: 1 OKRW -> 100 base GOLD (convertible) + 10% bonus GOLD (non-convertible), cap 100,000 OKRW/tx.
+ * Outbound: 100 GOLD -> 1 OKRW, cap 50,000 OKRW/tx. Round-trip on base = 1.0 (no arbitrage).
  */
 export function createStarlightQuestApp(): InMemoryValueApp {
   return new InMemoryValueApp({
     appId: "app.starlight.quest", displayName: "Starlight Quest (별빛 퀘스트)", assetSymbol: "GOLD",
     initialBalances: { "user-demo": 50_000n },
     terms: {
-      inboundRateNumerator: 10n, inboundRateDenominator: OKRW, inboundBonusBps: 1000,
-      outboundRateNumerator: OKRW, outboundRateDenominator: 10n,
+      inboundRateNumerator: 100n, inboundRateDenominator: OKRW, inboundBonusBps: 1000,
+      outboundRateNumerator: OKRW, outboundRateDenominator: 100n,
       maxInboundPerTxOkrwMinor: 100_000n * OKRW, maxOutboundPerTxOkrwMinor: 50_000n * OKRW,
       appPoolAddress: `0x${"5a".repeat(20)}`,
     },
@@ -208,8 +240,8 @@ export function createStarlightQuestApp(): InMemoryValueApp {
 }
 
 /**
- * Fictional card app "Hanbyeol Card (한별 카드)".
- * Inbound: 1 OKRW -> 1 POINT + 5% bonus, cap 200,000 OKRW/tx.
+ * Fictional card app "Hanbyeol Card (한별 카드)". 18-decimal OKRW wei.
+ * Inbound: 1 OKRW -> 1 base POINT + 5% bonus POINT (non-convertible), cap 200,000 OKRW/tx.
  * Outbound: 1 POINT -> 1 OKRW, cap 100,000 OKRW/tx.
  */
 export function createHanbyeolCardApp(): InMemoryValueApp {
@@ -224,3 +256,6 @@ export function createHanbyeolCardApp(): InMemoryValueApp {
     },
   });
 }
+
+export const createSampleGameApp = createStarlightQuestApp;
+export const createSampleCardApp = createHanbyeolCardApp;

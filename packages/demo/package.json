@@ -16,5 +16,8 @@
     "@mobile-web3/a2a": "workspace:*",
     "@mobile-web3/phone-control": "workspace:*",
     "@mobile-web3/web3-settlement": "workspace:*"
+  },
+  "devDependencies": {
+    "viem": "^2.58.15"
   }
 }
