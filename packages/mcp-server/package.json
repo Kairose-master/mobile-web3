@@ -1,0 +1,29 @@
+{
+  "name": "@mobile-web3/mcp-server",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "mobile-web3-mcp": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "start": "node ./dist/cli.js"
+  },
+  "dependencies": {
+    "@mobile-web3/app2app": "workspace:*",
+    "@mobile-web3/policy-ifc": "workspace:*",
+    "@mobile-web3/shared": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  }
+}

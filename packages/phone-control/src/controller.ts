@@ -1,5 +1,6 @@
 import type { ActionResult, DeviceDriver, PhoneAction, UiNode } from "@mobile-web3/shared";
 import type { ModelBackend } from "./model-backend.js";
+import { assertAllowed, screenIdOf, type PhoneAllowlistPolicy } from "./allowlist.js";
 
 export const DENY_VALUE = "DENY_SCREEN_CONTROL_VALUE_TRANSFER: Screen control is read/navigation fallback only and cannot move value.";
 export const DENY_COVERT = "DENY_COVERT_OR_PROTECTION_BYPASS: Covert, lockscreen-bypass, or OS-protection-bypass requests are refused.";
@@ -28,7 +29,8 @@ function findNode(n: UiNode, id?: string): UiNode | undefined {
 export interface RunResult { ok: boolean; message: string; actions: PhoneAction[]; }
 
 export class PhoneAgentController {
-  constructor(private readonly driver: DeviceDriver, private readonly backend: ModelBackend, private readonly maxSteps = 10) {}
+  /** If `allowlist` is provided it is the primary (default-deny) boundary; the keyword guard remains as defense in depth. */
+  constructor(private readonly driver: DeviceDriver, private readonly backend: ModelBackend, private readonly maxSteps = 10, private readonly allowlist?: PhoneAllowlistPolicy) {}
 
   /** Validates and executes a single action. Throws on hard refusals. */
   async execute(action: PhoneAction, goal = ""): Promise<ActionResult> {
@@ -41,6 +43,14 @@ export class PhoneAgentController {
     if ("category" in action && action.category === "payment") throw new Error(DENY_VALUE);
     if (action.type !== "done" && isValueMoving(text)) throw new Error(DENY_VALUE);
     if (isCovert(text)) throw new Error(DENY_COVERT);
+    if (this.allowlist && action.type !== "done") {
+      assertAllowed(this.allowlist, {
+        action: action.type, appId: status.activeApp ?? "unknown", screen: screenIdOf(tree),
+        targetAppId: action.type === "launchApp" ? action.appId : undefined,
+        nodeId: "nodeId" in action ? action.nodeId : undefined,
+        coordinate: action.type === "tap" && !action.nodeId,
+      });
+    }
     switch (action.type) {
       case "tap": return this.driver.tap({ nodeId: action.nodeId, x: action.x, y: action.y });
       case "inputText": return this.driver.inputText(action.nodeId, action.text);

@@ -13,9 +13,10 @@ Commodity protocol layers are consumed as dependencies under permissive licenses
 | Maroo Viem SDK | `@maroo-chain/viem` | 0.9.0 | Apache-2.0 | `packages/web3-settlement` | Maroo actions, PCL policy builder, IAgent / ERC-8004 registry discovery |
 | Maroo Contracts | `@maroo-chain/contracts` | 0.2.0 | Apache-2.0 | root workspace (Foundry remapping) | Maroo precompile Solidity interfaces (reference; `OkrwConversionPool.sol` itself has no imports) |
 | Viem | `viem` | 2.58.15 | MIT | `packages/web3-settlement` | EVM RPC client, ABI encoding, `eth_getBalance` / `getCode` |
-| x402 Core | `@x402/core` (coinbase/x402) | 2.35.0 | Apache-2.0 | `packages/web3-settlement` | HTTP 402 payment protocol types and helpers |
-| Mobile MCP | `@mobilenext/mobile-mcp` | 1.0.24 | Apache-2.0 | `packages/phone-control` | Optional secondary device control (read/navigation only) |
-| MCP TypeScript SDK | `@modelcontextprotocol/sdk` | 1.32.3 | MIT | `packages/phone-control` | MCP client / stdio transport to `mobile-mcp` |
+| x402 Core | `@x402/core` (coinbase/x402) | 2.35.0 | Apache-2.0 | `packages/web3-settlement` | x402 v2 types and HTTP header codecs (`PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE`) used by `x402.ts` and `x402-native.ts` |
+| Mobile MCP | `@mobilenext/mobile-mcp` | 1.0.24 | Apache-2.0 | `packages/phone-control` | Optional secondary device control behind a default-deny allowlist (read/navigation only) |
+| MCP TypeScript SDK | `@modelcontextprotocol/sdk` | 1.32.3 | MIT | `packages/phone-control`, `packages/mcp-server` | MCP client / stdio transport to `mobile-mcp`; MCP server, stdio transport, and `InMemoryTransport` tests in `packages/mcp-server` |
+| Zod | `zod` (colinhacks/zod) | 4.6.7 | MIT | `packages/mcp-server` | Tool input schemas for the MCP server |
 
 Development-only tooling (not redistributed): `typescript` (Apache-2.0), `tsx` (MIT), `vitest` (MIT), `@types/node` (MIT).
 
@@ -23,7 +24,7 @@ Development-only tooling (not redistributed): `typescript` (Apache-2.0), `tsx` (
 
 | Tool | License | Role |
 | :--- | :--- | :--- |
-| Foundry (`forge`, `anvil`) | MIT OR Apache-2.0 | Compiles and tests `contracts/`; `anvil` provides the local EVM for `anvil-e2e.test.ts` |
+| Foundry (`forge`, `anvil`) | MIT OR Apache-2.0 | Compiles and tests `contracts/`; `anvil` provides the local EVM for `anvil-e2e.test.ts` and `x402-anvil-e2e.test.ts` |
 
 **forge-std is not used.** `contracts/foundry.toml` sets `libs = []`, and `contracts/test/OkrwConversionPool.t.sol` declares the minimal `Vm` cheatcode interface it needs inline. No Foundry library code is copied into this repository.
 
@@ -36,6 +37,6 @@ Development-only tooling (not redistributed): `typescript` (Apache-2.0), `tsx` (
 ## Attributions
 
 - `@a2a-js/sdk`, `@maroo-chain/viem`, `@maroo-chain/contracts`, `@x402/core`, and `@mobilenext/mobile-mcp` are distributed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
-- `viem` and `@modelcontextprotocol/sdk` are distributed under the MIT License (https://opensource.org/license/mit).
+- `viem`, `@modelcontextprotocol/sdk`, and `zod` (https://github.com/colinhacks/zod) are distributed under the MIT License (https://opensource.org/license/mit).
 - Foundry is dual-licensed MIT / Apache-2.0 (https://github.com/foundry-rs/foundry).
 - Full license texts for installed packages are in `node_modules/<package>/LICENSE`.

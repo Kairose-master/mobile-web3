@@ -2,6 +2,20 @@ import { createRequire } from "node:module";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { ActionResult, DeviceDriver, DriverStatus, UiNode } from "@mobile-web3/shared";
+import { assertAllowed, screenIdOf, type PhoneAllowlistPolicy } from "./allowlist.js";
+
+/** Fail-closed default for MobileMcpDriver: launch of a few benign apps only; no taps, typing, or scrolling. */
+export const DEFAULT_MOBILE_MCP_ALLOWLIST: PhoneAllowlistPolicy = {
+  allowedApps: { notes: {}, "com.example.notes": {}, settings: {} },
+  allowCoordinateTap: false,
+  allowUnlistedReadOnly: false,
+};
+
+/** Lock-screen indicators searched for in on-screen elements. */
+export const LOCK_SCREEN_INDICATORS: RegExp[] = [
+  /keyguard/i, /lock_?screen/i, /lock_icon/i, /com\.android\.systemui:id\/keyguard/i, /passcode/i,
+  /slide to unlock/i, /swipe up to unlock/i, /face ?id/i, /\bPIN\b/, /enter pin/i,
+];
 
 export interface MobileMcpDriverOptions {
   /** Device identifier (from mobile_list_available_devices). */
@@ -13,6 +27,10 @@ export interface MobileMcpDriverOptions {
   env?: Record<string, string>;
   /** Injected for tests: anything with callTool/connect/close. */
   clientFactory?: () => McpClientLike;
+  /** Default-deny allowlist enforced at the driver boundary. Defaults to DEFAULT_MOBILE_MCP_ALLOWLIST. */
+  allowlist?: PhoneAllowlistPolicy;
+  /** Returns true when the device is locked. Errors are treated as locked (fail closed). */
+  lockStateProbe?: () => Promise<boolean>;
 }
 
 export interface McpClientLike {
@@ -72,14 +90,38 @@ export class MobileMcpDriver implements DeviceDriver {
     catch (e) { return { ok: false, message: (e as Error).message }; }
   }
 
-  async getStatus(): Promise<DriverStatus> {
-    return { connected: this.connected, platform: this.opts.platform ?? "android", screenLocked: false, stopRequested: this.stopRequested, stopReason: this.stopReason, activeApp: this.activeApp };
+  get allowlist(): PhoneAllowlistPolicy { return this.opts.allowlist ?? DEFAULT_MOBILE_MCP_ALLOWLIST; }
+
+  private async listElements(): Promise<Array<Record<string, any>>> {
+    const text = await this.call("mobile_list_elements_on_screen", { format: "json" });
+    const p = JSON.parse(text);
+    const items = Array.isArray(p) ? p : p?.elements;
+    if (!Array.isArray(items)) throw new Error("unparseable element list");
+    return items;
   }
 
-  async getAccessibilityTree(): Promise<UiNode> {
-    const text = await this.call("mobile_list_elements_on_screen", { format: "json" });
+  /** Default probe: locked unless the element list is readable, non-empty, and free of lock-screen indicators. */
+  private async defaultLockProbe(): Promise<boolean> {
+    if (LOCK_SCREEN_INDICATORS.some((r) => r.test(this.activeApp))) return true;
+    const items = await this.listElements();
+    if (items.length === 0) return true;
+    return items.some((e) => { const s = JSON.stringify(e); return LOCK_SCREEN_INDICATORS.some((r) => r.test(s)); });
+  }
+
+  async isScreenLocked(): Promise<boolean> {
+    if (!this.connected || !this.client) return true;
+    try { return (await (this.opts.lockStateProbe ?? (() => this.defaultLockProbe()))()) !== false; }
+    catch { return true; }
+  }
+
+  async getStatus(): Promise<DriverStatus> {
+    const screenLocked = await this.isScreenLocked();
+    return { connected: this.connected, platform: this.opts.platform ?? "android", screenLocked, stopRequested: this.stopRequested, stopReason: this.stopReason, activeApp: this.activeApp };
+  }
+
+  private async rawTree(): Promise<UiNode> {
     let items: Array<Record<string, any>> = [];
-    try { const p = JSON.parse(text); items = Array.isArray(p) ? p : p.elements ?? []; } catch { items = []; }
+    try { items = await this.listElements(); } catch (e) { if (/STOPPED|not connected/.test((e as Error).message)) throw e; items = []; }
     const children: UiNode[] = items.map((e, i) => {
       const r = e.rect ?? e.coordinates ?? {};
       const x = Number(r.x ?? 0), y = Number(r.y ?? 0), w = Number(r.width ?? 0), h = Number(r.height ?? 0);
@@ -89,20 +131,43 @@ export class MobileMcpDriver implements DeviceDriver {
         sensitive: /password|secure/i.test(String(e.type ?? "")) || e.secure === true,
       };
     });
-    return { id: "root", role: "window", bounds: { left: 0, top: 0, right: 0, bottom: 0 }, clickable: false, editable: false, children };
+    return { id: "root", role: "window", text: this.activeApp, bounds: { left: 0, top: 0, right: 0, bottom: 0 }, clickable: false, editable: false, children };
   }
 
-  tap(t: { nodeId?: string; x?: number; y?: number }): Promise<ActionResult> {
+  async getAccessibilityTree(): Promise<UiNode> {
+    const tree = await this.rawTree();
+    assertAllowed(this.allowlist, { action: "read", appId: this.activeApp, screen: screenIdOf(tree) });
+    return tree;
+  }
+
+  private async screen(): Promise<string | undefined> {
+    return this.allowlist.allowedApps[this.activeApp]?.allowedScreens ? screenIdOf(await this.rawTree()) : undefined;
+  }
+
+  private stopped(): ActionResult | undefined {
+    return this.stopRequested ? { ok: false, message: `STOPPED: ${this.stopReason ?? "emergency stop"}` } : undefined;
+  }
+
+  /** Enforces the allowlist BEFORE any mobile-mcp tool is called. Throws DENY_ALLOWLIST_VIOLATION. */
+  async tap(t: { nodeId?: string; x?: number; y?: number }): Promise<ActionResult> {
+    const s = this.stopped(); if (s) return s;
+    assertAllowed(this.allowlist, { action: "tap", appId: this.activeApp, screen: await this.screen(), nodeId: t.nodeId, coordinate: !t.nodeId });
     return this.act("mobile_click_on_screen_at_coordinates", t.nodeId ? { ref: t.nodeId } : { x: t.x, y: t.y }, "tapped");
   }
   async inputText(nodeId: string, text: string): Promise<ActionResult> {
-    const r = await this.tap({ nodeId }); if (!r.ok) return r;
+    const s = this.stopped(); if (s) return s;
+    assertAllowed(this.allowlist, { action: "inputText", appId: this.activeApp, screen: await this.screen(), nodeId });
+    const r = await this.act("mobile_click_on_screen_at_coordinates", { ref: nodeId }, "tapped"); if (!r.ok) return r;
     return this.act("mobile_type_keys", { text, submit: false }, "typed");
   }
-  scroll(direction: "up" | "down" | "left" | "right"): Promise<ActionResult> {
+  async scroll(direction: "up" | "down" | "left" | "right"): Promise<ActionResult> {
+    const s = this.stopped(); if (s) return s;
+    assertAllowed(this.allowlist, { action: "scroll", appId: this.activeApp, screen: await this.screen() });
     return this.act("mobile_swipe_on_screen", { direction }, "scrolled");
   }
   async launchApp(appId: string): Promise<ActionResult> {
+    const s = this.stopped(); if (s) return s;
+    assertAllowed(this.allowlist, { action: "launchApp", appId: this.activeApp, targetAppId: appId });
     const r = await this.act("mobile_launch_app", { packageName: appId }, "launched");
     if (r.ok) this.activeApp = appId;
     return r;

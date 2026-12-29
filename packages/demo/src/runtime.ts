@@ -31,7 +31,14 @@ import {
   type QuoteResult,
   type ConversionInput,
 } from "@mobile-web3/a2a";
-import { PhoneAgentController, MockPhoneDriver, DeterministicLocalPlanner } from "@mobile-web3/phone-control";
+import { PhoneAgentController, MockPhoneDriver, DeterministicLocalPlanner, AllowlistedDeviceDriver, type PhoneAllowlistPolicy } from "@mobile-web3/phone-control";
+
+/** Default-deny phone allowlist: only the `notes` app may be launched/read; everything else is refused. */
+export const DEMO_PHONE_ALLOWLIST: PhoneAllowlistPolicy = Object.freeze({
+  allowedApps: { notes: { allowedActions: ["launchApp"], allowedElements: [] } },
+  allowCoordinateTap: false,
+  allowUnlistedReadOnly: false,
+}) as PhoneAllowlistPolicy;
 import { MarooLocalSimulatorAdapter, ONE_OKRW_WEI } from "@mobile-web3/web3-settlement";
 import type { ContextItem } from "@mobile-web3/shared";
 
@@ -152,6 +159,7 @@ export class DemoRuntime {
   readonly personalAgentId = "agent:personal:user-demo";
   readonly conversionAgentId = "agent:mobile-web3:conversion";
   readonly phoneDriver: MockPhoneDriver;
+  readonly allowlistedPhoneDriver: AllowlistedDeviceDriver;
   readonly phone: PhoneAgentController;
   readonly receipts: ReceiptLogEntry[] = [];
   readonly audit: AuditEntry[] = [];
@@ -200,7 +208,8 @@ export class DemoRuntime {
     });
     // 5. phone-control (secondary, non-value fallback only).
     this.phoneDriver = new MockPhoneDriver();
-    this.phone = new PhoneAgentController(this.phoneDriver, new DeterministicLocalPlanner(), 5);
+    this.allowlistedPhoneDriver = new AllowlistedDeviceDriver(this.phoneDriver, DEMO_PHONE_ALLOWLIST);
+    this.phone = new PhoneAgentController(this.allowlistedPhoneDriver, new DeterministicLocalPlanner(), 5);
   }
 
   /** Funds issuer conversion pool and user wallet. Idempotent. */

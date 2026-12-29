@@ -4,6 +4,76 @@ import type { AddressInfo } from "node:net";
 import { pathToFileURL } from "node:url";
 import { DemoRuntime, createDemoRuntime, jsonReplacer, OKRW, APP_LABELS, DISCLAIMER, formatOkrw, type DemoRuntimeOptions } from "./runtime.js";
 import type { InboundQuote, ConversionQuote } from "@mobile-web3/app2app";
+import {
+  createX402NodeMiddleware, X402NativeFacilitator, nativePaymentRequirements, type NativeChainReader, type X402Settler,
+} from "@mobile-web3/web3-settlement";
+import type { Hex } from "viem";
+
+/** Demo x402 defaults (local Anvil-style chain id, fictional pay-to). */
+export const DEMO_X402_CHAIN_ID = 31337;
+export const DEMO_X402_PAY_TO = "0x000000000000000000000000000000000000dEaD" as Hex;
+export const DEMO_X402_PRICE_WEI = 10n ** 15n;
+
+export interface DemoX402Options {
+  /** viem PublicClient (or compatible reader) used to build an X402NativeFacilitator. */
+  publicClient?: NativeChainReader;
+  /** Fully custom facilitator; takes precedence over publicClient. */
+  facilitator?: X402Settler;
+  chainId?: number;
+  payTo?: Hex;
+  amountWei?: bigint;
+  minConfirmations?: number;
+}
+
+export interface DemoServerOptions { x402?: DemoX402Options }
+
+/** Read-only in-memory chain reader: knows no transactions, so every proof is rejected (fail-closed 402). */
+export const EMPTY_CHAIN_READER: NativeChainReader = {
+  getTransaction: (async () => { throw new Error("transaction_not_found"); }) as unknown as NativeChainReader["getTransaction"],
+  getTransactionReceipt: (async () => { throw new Error("transaction_not_found"); }) as unknown as NativeChainReader["getTransactionReceipt"],
+  getBlockNumber: (async () => 0n) as unknown as NativeChainReader["getBlockNumber"],
+};
+
+type Lang = "ko" | "en";
+const EN: Array<[string, string]> = [
+  [DISCLAIMER, "Independent open-source testnet prototype · Maroo local simulation mode · NOT real funds"],
+  ["Mobile-Web3 OKRW 전환 데모", "Mobile-Web3 OKRW Conversion Demo"],
+  ["앱 포인트 ⇄ OKRW 전환", "App Points ⇄ OKRW Conversion"],
+  ["Local Simulation (활성)", "Local Simulation (active)"],
+  ["Anvil EVM · 테스트 E2E 검증", "Anvil EVM · test E2E verified"],
+  ["Maroo Testnet · 읽기 전용", "Maroo Testnet · read-only"],
+  ["<h2>전환 방향</h2>", "<h2>Conversion direction</h2>"],
+  ["<b>OKRW → 앱</b><span>기본분 전환 가능 + 보너스(앱 내 전용)</span>", "<b>OKRW → App</b><span>Convertible base + bonus (in-app only)</span>"],
+  ["<b>앱 → OKRW</b><span>전환 가능 잔액만 출금</span>", "<b>App → OKRW</b><span>Only convertible balance can be withdrawn</span>"],
+  [">앱 선택<", ">Select app<"],
+  ["별빛 퀘스트 · GOLD", "Starlight Quest · GOLD"], ["한별 카드 · POINT", "Hanbyeol Card · POINT"],
+  ["실패 시뮬레이션 (자동 보상/환불 테스트)", "Simulate failure (auto compensation/refund test)"],
+  [">견적 받기<", ">Get quote<"],
+  ["소유자 1회용 동의 확인", "Owner one-time consent"],
+  ["Ed25519 서명 · 앱/금액/환율/수신자에 바인딩 · 1회만 사용 가능", "Ed25519 signed · bound to app/amount/rate/recipient · single use"],
+  [">동의 및 전환 실행<", ">Approve and convert<"],
+  ["<h2>앱 내 사용</h2>", "<h2>In-app spend</h2>"],
+  ["사용 금액 (선택한 앱 단위)", "Spend amount (selected app units)"],
+  [">앱 내에서 사용하기<", ">Spend in app<"],
+  ["보너스(앱 내 전용)가 먼저 차감되고, 부족분만 전환 가능 잔액에서 차감됩니다.", "Bonus (in-app only) is spent first; any remainder comes from the convertible balance."],
+  ["<h2>에이전트 & 안전 테스트</h2>", "<h2>Agent & safety tests</h2>"],
+  ["A2A 에이전트 대리 요청", "A2A agent delegated request"],
+  ["화면 제어 가치 이동 차단 테스트", "Screen-control value-transfer block test"],
+  ["<h2>Ed25519 서명 영수증</h2>", "<h2>Ed25519 signed receipts</h2>"],
+  ["<h2>감사 로그</h2>", "<h2>Audit log</h2>"],
+  ["'내 OKRW 지갑'", "'My OKRW wallet'"], ['"내 OKRW 지갑"', '"My OKRW wallet"'], ['"발행자 전환 풀"', '"Issuer conversion pool"'],
+  ['"아직 영수증이 없습니다"', '"No receipts yet"'], ["아직 영수증이 없습니다", "No receipts yet"],
+  ['"서명 검증됨"', '"signature verified"'], ['"검증 실패"', '"verification failed"'],
+  ['"금액 (OKRW)"', '"Amount (OKRW)"'], [">금액 (OKRW)<", ">Amount (OKRW)<"], ['"금액 (전환 가능 앱 포인트/골드)"', '"Amount (convertible app points/gold)"'],
+  ["'전환 가능'", "'Convertible'"], ["보너스(앱 내 전용)", "Bonus (in-app only)"], ["전환 가능", "Convertible"],
+  ['<html lang="ko">', '<html lang="en">'],
+];
+export function renderPage(lang: Lang): string {
+  const toggle = `<div class="topbar" style="display:flex;justify-content:flex-end;gap:6px;margin-bottom:6px"><a href="?lang=ko" style="color:${"${lang==='ko'?'#fff':'#889'}"};font-size:12px;font-weight:700;text-decoration:none">KO</a><span style="color:#556">|</span><a href="?lang=en" style="color:${"${lang==='en'?'#fff':'#889'}"};font-size:12px;font-weight:700;text-decoration:none">EN</a></div>`;
+  let page = PAGE.replace('<div class="shell">', '<div class="shell">' + toggle);
+  if (lang === "en") for (const [k, v] of EN) page = page.split(k).join(v);
+  return page;
+}
 
 export interface DemoWebServer {
   runtime: DemoRuntime;
@@ -42,16 +112,37 @@ function outboundRateLabel(sym: string, num: bigint, den: bigint): string {
   return per >= 1n ? `${per.toLocaleString("en-US")} ${sym} → 1 OKRW` : `1 ${sym} → ${formatOkrw((num) / den)}`;
 }
 
-export async function createDemoWebServer(opts?: DemoRuntimeOptions): Promise<DemoWebServer> {
-  const runtime = await createDemoRuntime(opts);
+export async function createDemoWebServer(opts?: DemoRuntimeOptions, serverOpts?: DemoServerOptions): Promise<DemoWebServer> {
+  return createDemoServer(await createDemoRuntime(opts), serverOpts);
+}
+
+export function createDemoServer(runtime: DemoRuntime, opts: DemoServerOptions = {}): DemoWebServer {
+  const x = opts.x402 ?? {};
+  const facilitator: X402Settler = x.facilitator
+    ?? new X402NativeFacilitator({ publicClient: x.publicClient ?? EMPTY_CHAIN_READER, minConfirmations: x.minConfirmations });
+  const requirements: ReturnType<typeof nativePaymentRequirements> = nativePaymentRequirements({
+    chainId: x.chainId ?? DEMO_X402_CHAIN_ID, payTo: x.payTo ?? DEMO_X402_PAY_TO, amount: x.amountWei ?? DEMO_X402_PRICE_WEI,
+    extra: { paymentFlow: "upfront", bindingMode: "signature" },
+  });
+  const paid = createX402NodeMiddleware({
+    facilitator, requirements,
+    resource: (req) => ({ url: `http://${req.headers.host ?? "localhost"}/api/x402/quote`, description: "Live conversion quote snapshot (fictional partner apps)", mimeType: "application/json" }),
+  });
+  const quoteHandler = paid(async (_req, res, settlement) => {
+    const st = await runtime.getState();
+    json(res, 200, { paid: true, payer: settlement.payer, transaction: settlement.transaction, generatedAt: Date.now(),
+      apps: Object.entries(APP_LABELS).map(([appId, l]) => ({ appId, name: l.en, symbol: l.symbol })), state: { userOkrw: st.userOkrw, issuerPool: st.issuerPool, apps: st.apps } });
+  });
 
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const path = (req.url ?? "/").split("?")[0];
     try {
       if (req.method === "GET" && (path === "/" || path === "/index.html")) {
+        const lang: Lang = new URL(req.url ?? "/", "http://x").searchParams.get("lang") === "en" ? "en" : "ko";
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        return res.end(PAGE);
+        return res.end(renderPage(lang));
       }
+      if (req.method === "GET" && path === "/api/x402/quote") return await quoteHandler(req, res);
       if (req.method === "GET" && path === "/api/state") return json(res, 200, await runtime.getState());
       if (req.method !== "POST") return json(res, 404, { error: "NOT_FOUND" });
       const body = await readBody(req);

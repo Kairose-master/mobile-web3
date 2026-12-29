@@ -8,8 +8,8 @@
 
 1. **구조화 App2App 우선**: 파트너 앱은 `manifest`, `getBalance`, `quote`, `hold`, `commit`, `release`, `credit`, `spendInApp`, 상태 조회(`getCreditStatus`) 인터페이스를 노출합니다. 모든 가치 이동은 `idempotencyKey`에 묶입니다.
 2. **모델 투입 전 결정적 IFC와 1회용 승인**: 민감 데이터는 LLM에 들어가기 전에 차단·마스킹합니다. 가치 이동에는 정확한 견적 내용에 바인딩된 Ed25519 1회용 승인 토큰이 필요하며, 문제가 있으면 Fail-Closed로 거부합니다.
-3. **화면 제어는 보조 수단**: `@mobilenext/mobile-mcp` 경로에서는 가치 이동을 `DENY_SCREEN_CONTROL_VALUE_TRANSFER`로 차단합니다.
-4. **범용 프로토콜은 공식 OSS 재사용**: `@a2a-js/sdk`, `@maroo-chain/viem`, `viem`, `@x402/core`, `@mobilenext/mobile-mcp`를 사용합니다.
+3. **화면 제어는 보조 수단**: `@mobilenext/mobile-mcp` 경로는 드라이버 경계의 기본 거부 허용목록과 Fail-Closed 잠금 감지를 거치며, 가치 이동은 `DENY_SCREEN_CONTROL_VALUE_TRANSFER`로 차단합니다.
+4. **범용 프로토콜은 공식 OSS 재사용**: `@a2a-js/sdk`, `@maroo-chain/viem`, `viem`, `@x402/core`, `@mobilenext/mobile-mcp`, `@modelcontextprotocol/sdk`를 사용합니다.
 
 ---
 
@@ -21,9 +21,10 @@
 | `packages/policy-ifc` | 사전 IFC 필터, Ed25519 1회용 승인, 정책 엔진 | `node:crypto` | 로컬 |
 | `packages/app2app` | Value Interface, 가상 앱 2종, `ConversionCoordinator`(멱등성·조정), 서명 영수증 | — | 시뮬레이션 |
 | `packages/a2a` | Agent Card, `@a2a-js/sdk` JSON-RPC 서버·클라이언트, 서명 봉투, ReplayGuard, 한도 | `@a2a-js/sdk` | 로컬 HTTP |
-| `packages/web3-settlement` | Maroo 로컬 시뮬레이터, `MarooViemAdapter`, 풀 컨트랙트 클라이언트, x402, 테스트넷 읽기 전용 검증 | `@maroo-chain/viem`, `viem`, `@x402/core` | 시뮬레이션 / Anvil / 테스트넷 읽기 전용 |
+| `packages/web3-settlement` | Maroo 로컬 시뮬레이터, `MarooViemAdapter`, 풀 컨트랙트 클라이언트, x402(`x402.ts`: 헤더 코덱·ERC-7528 상수, `x402-native.ts`: `transaction-proof` 퍼실리테이터·미들웨어·클라이언트), 테스트넷 읽기 전용 검증 | `@maroo-chain/viem`, `viem`, `@x402/core` | 시뮬레이션 / Anvil / 테스트넷 읽기 전용 |
 | `contracts/` | `OkrwConversionPool.sol`(네이티브 OKRW 풀 + 입금 에스크로) | — (forge-std 미사용, 치트코드 인터페이스를 테스트 안에 정의) | Anvil |
-| `packages/phone-control` | `MobileMcpDriver`, `MockPhoneDriver`, OpenAI 호환 모델 백엔드, 가치 이동 차단 | `@mobilenext/mobile-mcp`, `@modelcontextprotocol/sdk` | 모의 / 실제 기기(선택) |
+| `packages/phone-control` | `MobileMcpDriver`(Fail-Closed 잠금 감지), `allowlist.ts`(`AllowlistedDeviceDriver`, 기본 거부 허용목록), `MockPhoneDriver`, OpenAI 호환 모델 백엔드, 가치 이동 차단 | `@mobilenext/mobile-mcp`, `@modelcontextprotocol/sdk` | 모의 / 실제 기기(선택) |
+| `packages/mcp-server` | MCP 서버(도구 7종 + 리소스 `mobile-web3://apps`), stdio CLI(`mobile-web3-mcp`), 로컬 시뮬레이션 런타임 | `@modelcontextprotocol/sdk`, `zod` | 시뮬레이션 (stdio) |
 | `packages/demo` | CLI 데모(`pnpm demo`), 웹 UI(`pnpm demo:ui`, 포트 3402) | `node:http` | 시뮬레이션 |
 
 ---
@@ -138,15 +139,55 @@ depositInbound (에스크로) ─▶ credit (앱 지급)
 
 ---
 
-## 8. 실행 계층 요약
+## 8. x402 v2 네이티브 결제 (`x402-native.ts`)
 
-- **Anvil(로컬 EVM)**: `OkrwConversionPool` 배포, `settle`, 에스크로 입금·해제·환불, 코디네이터 E2E(`packages/demo/src/__tests__/coordinator-anvil-e2e.test.ts`)를 실제로 실행합니다(`contracts/out` 아티팩트 필요).
+```
+클라이언트                         리소스 서버 (createX402NodeMiddleware)
+  GET /resource  ───────────────▶ 402 + PAYMENT-REQUIRED
+                                   { scheme: exact, network: eip155:<chainId>,
+                                     asset: 0xEeee...EEeE (ERC-7528 네이티브),
+                                     extra: { assetTransferMethod: transaction-proof,
+                                              paymentFlow: upfront, bindingMode: signature } }
+  네이티브 OKRW 전송 (tx) ─▶ 체인
+  바인딩 {amount, asset, domain, network, payTo, payer, requestHash, transactionId}
+    → RFC 8785 JCS → EIP-191 서명
+  GET /resource + PAYMENT-SIGNATURE ─▶ X402NativeFacilitator
+        verify: 서명자 = payer, tx.from = payer, tx.to = payTo, value ≥ amount, receipt 성공
+        settle: ConsumptionStore.tryConsume(txHash)  (재사용 시 transaction_already_consumed)
+  ◀─────────── 200 + PAYMENT-RESPONSE
+```
+
+`IOkrw` 프리컴파일은 x402 `asset`으로 쓰지 않습니다. 기본 소비 저장소는 인메모리입니다.
+
+## 9. MCP 서버 (`packages/mcp-server`)
+
+```
+MCP 호스트 ──stdio──▶ createMobileWeb3McpServer
+  tools: list_apps, get_balance, get_outbound_quote, get_inbound_quote,
+         request_outbound_conversion, request_inbound_conversion, reconcile_conversion
+  resource: mobile-web3://apps
+  견적 → consentPayload 반환 → (서버 밖) 소유자가 Ed25519로 서명 → approvalToken 제출
+  서버는 trustedApprovalPublicKeyPem(공개 키)만 보유 → 자기 승인 불가 → ConversionCoordinator
+```
+
+## 10. 폰 제어 허용목록과 잠금 감지
+
+- `AllowlistedDeviceDriver`는 모든 동작(`tap`, `inputText`, `scroll`, `launchApp`, 읽기)을 `assertAllowed`로 검사하고, 위반 시 `DENY_ALLOWLIST_VIOLATION`으로 거부합니다. 정책에 없는 앱·화면·요소는 거부하고, 좌표 탭(`allowCoordinateTap`)과 미등록 앱 읽기(`allowUnlistedReadOnly`)는 기본 비활성입니다. `STRICT_DENY_ALL_POLICY`는 모든 앱을 거부합니다.
+- `MobileMcpDriver`는 `lockStateProbe`(오류 시 잠금으로 간주)나 기본 probe(요소 목록을 읽을 수 없거나 비어 있거나 `LOCK_SCREEN_INDICATORS`가 보이면 잠금)로 `screenLocked`를 정합니다.
+- `PhoneAgentController`의 키워드 검사(`DENY_SCREEN_CONTROL_VALUE_TRANSFER`, `DENY_COVERT_OR_PROTECTION_BYPASS`, `DENY_SCREEN_LOCKED`)는 보조 방어층입니다.
+
+---
+
+## 11. 실행 계층 요약
+
+- **Anvil(로컬 EVM)**: `OkrwConversionPool` 배포, `settle`, 에스크로 입금·해제·환불, 코디네이터 E2E(`packages/demo/src/__tests__/coordinator-anvil-e2e.test.ts`), x402 네이티브 E2E(`packages/web3-settlement/src/__tests__/x402-anvil-e2e.test.ts`)를 실제로 실행합니다(`contracts/out` 아티팩트 필요).
 - **Maroo 테스트넷(읽기 전용)**: chainId `450815`, block `27073937`(2026-12-30 리셋 이전)에서 `eth_getBalance`, IAgent → ERC-8004 레지스트리 바이트코드를 확인했습니다. 키와 트랜잭션은 쓰지 않았고 배포도 하지 않았습니다.
-- **시뮬레이션**: 가상 앱, 인메모리 원장, Maroo 로컬 시뮬레이터, 모의 폰 드라이버를 사용합니다.
+- **시뮬레이션**: 가상 앱, 인메모리 원장, Maroo 로컬 시뮬레이터, 모의 폰 드라이버, MCP 서버 로컬 런타임을 사용합니다.
 
-## 9. 범위 밖 / 향후 과제
+## 12. 범위 밖 / 향후 과제
 
 - 리셋된 Maroo 테스트넷에 실제 배포하고 새 체인 ID와 주소를 반영하는 작업
 - 실제 파트너 앱 SDK 연동, 영속 저장소와 분산 락
+- 영속 x402 소비 저장소, 외부 소유자 측 서명자, mobile-mcp 실기기 검증
 - 로컬 퍼스트 동기화와 사설망 신원(v2 로드맵)
 - 국내 규제 검토(게임산업진흥법, 전자금융거래법, 가상자산이용자보호법 등)

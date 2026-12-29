@@ -101,3 +101,100 @@ describe("MobileMcpDriver", () => {
     await d.disconnect(); expect(d.isConnected()).toBe(false); expect(c.close).toHaveBeenCalled();
   });
 });
+
+import { AllowlistedDeviceDriver, STRICT_DENY_ALL_POLICY, type PhoneAllowlistPolicy } from "../index.js";
+
+const POLICY: PhoneAllowlistPolicy = {
+  allowedApps: {
+    notes: { allowedScreens: ["notes"], allowedElements: [{ id: "notes-input", actions: ["tap", "inputText"] }], allowedActions: ["launchApp", "scroll"] },
+    "com.example.notes": { allowedElements: [{ id: "@note", actions: ["tap", "inputText"] }], allowedActions: ["launchApp", "scroll"] },
+    settings: {},
+  },
+};
+
+describe("AllowlistedDeviceDriver (default-deny)", () => {
+  it("denies unlisted apps, elements, coordinate taps and actions; allows listed ones", async () => {
+    const inner = new MockPhoneDriver();
+    const d = new AllowlistedDeviceDriver(inner, POLICY);
+    await expect(d.launchApp("wallet")).rejects.toThrow(/DENY_ALLOWLIST_VIOLATION/);
+    await expect(d.getAccessibilityTree()).rejects.toThrow(/DENY_ALLOWLIST_VIOLATION/); // home not listed
+    expect((await d.launchApp("notes")).ok).toBe(true);
+    expect((await d.inputText("notes-input", "hello")).ok).toBe(true);
+    expect((await d.tap({ nodeId: "notes-input" })).ok).toBe(true);
+    expect((await d.scroll("down")).ok).toBe(true);
+    await expect(d.tap({ nodeId: "confirm-button" })).rejects.toThrow(/element 'confirm-button'/);
+    await expect(d.tap({ x: 10, y: 10 })).rejects.toThrow(/coordinate/);
+    await expect(d.inputText("notes-title", "x")).rejects.toThrow(/DENY_ALLOWLIST_VIOLATION/);
+    expect((await d.launchApp("settings")).ok).toBe(true);
+    await expect(d.scroll("down")).rejects.toThrow(/scroll not permitted/);
+    expect(inner.actionLog).toEqual(["launch:notes", "input:notes-input", "tap:notes-input", "scroll:down", "launch:settings"]);
+    await expect(new AllowlistedDeviceDriver(new MockPhoneDriver()).launchApp("notes")).rejects.toThrow(/DENY_ALLOWLIST/);
+    expect(STRICT_DENY_ALL_POLICY.allowedApps).toEqual({});
+  });
+  it("controller enforces allowlist and still keeps DENY_VALUE as secondary guard", async () => {
+    const d = new MockPhoneDriver();
+    const c = new PhoneAgentController(d, new DeterministicLocalPlanner(), 5, POLICY);
+    await expect(c.execute({ type: "launchApp", appId: "wallet" })).rejects.toThrow(/DENY_ALLOWLIST_VIOLATION/);
+    await c.execute({ type: "launchApp", appId: "notes" });
+    await expect(c.execute({ type: "tap", nodeId: "notes-title" })).rejects.toThrow(/DENY_ALLOWLIST_VIOLATION/);
+    await expect(c.execute({ type: "tap", x: 1, y: 1 })).rejects.toThrow(/DENY_ALLOWLIST_VIOLATION/);
+    await expect(c.execute({ type: "tap", nodeId: "notes-input", category: "payment" })).rejects.toThrow(DENY_VALUE);
+    expect((await c.execute({ type: "inputText", nodeId: "notes-input", text: "hi" })).ok).toBe(true);
+  });
+});
+
+describe("MobileMcpDriver allowlist + lock detection", () => {
+  const mk = (elements: unknown[] | (() => never) = [{ ref: "@note", type: "TextField", text: "Note" }, { ref: "@confirm", type: "Button", text: "Confirm" }]) => {
+    const calls: Array<{ name: string }> = [];
+    const c: McpClientLike = { connect: vi.fn(async () => {}), close: vi.fn(async () => {}), callTool: vi.fn(async (r) => {
+      calls.push(r);
+      if (r.name === "mobile_list_elements_on_screen") { if (typeof elements === "function") elements(); return { content: [{ type: "text", text: JSON.stringify(elements) }] }; }
+      return { content: [{ type: "text", text: "ok" }] };
+    }) };
+    return { c, calls };
+  };
+  const mutating = (calls: Array<{ name: string }>) => calls.filter((x) => x.name !== "mobile_list_elements_on_screen").map((x) => x.name);
+
+  it("denies unlisted apps/elements/coordinate taps/actions before calling mobile-mcp", async () => {
+    const { c, calls } = mk();
+    const d = new MobileMcpDriver({ device: "e", clientFactory: () => c, allowlist: POLICY });
+    await d.connect();
+    await expect(d.launchApp("com.evil.bank")).rejects.toThrow(/DENY_ALLOWLIST_VIOLATION/);
+    await expect(d.tap({ nodeId: "@note" })).rejects.toThrow(/active app 'unknown'/);
+    expect((await d.launchApp("com.example.notes")).ok).toBe(true);
+    await expect(d.tap({ nodeId: "@confirm" })).rejects.toThrow(/element '@confirm'/);
+    await expect(d.tap({ x: 5, y: 5 })).rejects.toThrow(/coordinate/);
+    await expect(d.inputText("@confirm", "x")).rejects.toThrow(/DENY_ALLOWLIST_VIOLATION/);
+    expect((await d.tap({ nodeId: "@note" })).ok).toBe(true);
+    expect((await d.inputText("@note", "hi")).ok).toBe(true);
+    expect((await d.scroll("up")).ok).toBe(true);
+    expect(mutating(calls)).toEqual(["mobile_launch_app", "mobile_click_on_screen_at_coordinates", "mobile_click_on_screen_at_coordinates", "mobile_type_keys", "mobile_swipe_on_screen"]);
+  });
+  it("defaults to a fail-closed allowlist (no taps/scroll)", async () => {
+    const { c, calls } = mk();
+    const d = new MobileMcpDriver({ device: "e", clientFactory: () => c });
+    await d.connect();
+    await d.launchApp("com.example.notes");
+    await expect(d.tap({ nodeId: "@note" })).rejects.toThrow(/DENY_ALLOWLIST/);
+    await expect(d.scroll("down")).rejects.toThrow(/DENY_ALLOWLIST/);
+    await expect(d.launchApp("com.android.chrome")).rejects.toThrow(/DENY_ALLOWLIST/);
+    expect(mutating(calls)).toEqual(["mobile_launch_app"]);
+  });
+  it("getStatus().screenLocked fails closed", async () => {
+    const d0 = new MobileMcpDriver({ device: "e", clientFactory: () => mk().c });
+    expect((await d0.getStatus()).screenLocked).toBe(true); // disconnected
+    await d0.connect();
+    expect((await d0.getStatus()).screenLocked).toBe(false); // unlocked elements confirmed
+    for (const els of [[{ ref: "x", identifier: "com.android.systemui:id/keyguard_pin_view" }], [{ text: "Slide to unlock" }], [{ label: "Enter Passcode" }], [{ text: "Face ID" }], [{ text: "Enter PIN" }], []]) {
+      const d = new MobileMcpDriver({ device: "e", clientFactory: () => mk(els).c }); await d.connect();
+      expect((await d.getStatus()).screenLocked).toBe(true);
+    }
+    const dErr = new MobileMcpDriver({ device: "e", clientFactory: () => mk(() => { throw new Error("boom"); }).c }); await dErr.connect();
+    expect((await dErr.getStatus()).screenLocked).toBe(true);
+    const pFail = new MobileMcpDriver({ device: "e", clientFactory: () => mk().c, lockStateProbe: async () => { throw new Error("x"); } }); await pFail.connect();
+    expect((await pFail.getStatus()).screenLocked).toBe(true);
+    const pOk = new MobileMcpDriver({ device: "e", clientFactory: () => mk().c, lockStateProbe: async () => false }); await pOk.connect();
+    expect((await pOk.getStatus()).screenLocked).toBe(false);
+    await pOk.disconnect(); expect((await pOk.getStatus()).screenLocked).toBe(true);
+  });
+});

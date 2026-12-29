@@ -5,6 +5,9 @@ import type { X402Challenge, X402PaymentProof } from "@mobile-web3/shared";
 
 export const X402_VERSION = x402Version;
 export const OKRW_SCHEME = "exact";
+/** ERC-7528 canonical address for a chain's native coin (native OKRW on Maroo). */
+export const ERC7528_NATIVE_ASSET = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as const;
+export const NATIVE_TRANSFER_EXTRA = { assetTransferMethod: "transaction-proof", paymentFlow: "upfront", bindingMode: "signature" } as const;
 
 export function marooCaip2Network(chainId: number): Network {
   return `eip155:${chainId}` as Network;
@@ -14,11 +17,11 @@ export function challengeToPaymentRequired(ch: X402Challenge): PaymentRequired {
   const req: PaymentRequirements = {
     scheme: OKRW_SCHEME,
     network: marooCaip2Network(ch.chainId),
-    asset: ch.tokenAddress,
+    asset: ERC7528_NATIVE_ASSET,
     amount: ch.amountMinor,
     payTo: ch.payTo,
     maxTimeoutSeconds: Math.max(1, Math.floor((ch.expiresAt - Date.now()) / 1000)),
-    extra: { symbol: "OKRW", challengeId: ch.challengeId, nonce: ch.nonce, expiresAt: ch.expiresAt, networkName: ch.network },
+    extra: { symbol: "OKRW", ...NATIVE_TRANSFER_EXTRA, challengeId: ch.challengeId, nonce: ch.nonce, expiresAt: ch.expiresAt, networkName: ch.network },
   };
   return { x402Version, resource: { url: ch.resource, description: "OKRW payment on Maroo" }, accepts: [req] };
 }

@@ -1,3 +1,4 @@
+import { ERC7528_NATIVE_ASSET } from "./x402.js";
 import { randomBytes } from "node:crypto";
 import { sha256Hex } from "@mobile-web3/shared";
 import type {
@@ -182,7 +183,7 @@ export class MarooLocalSimulatorAdapter implements SettlementAdapter {
   async createPaymentChallenge(i: { payTo: Addr; amountMinor: bigint; resource: string; ttlSeconds?: number }): Promise<X402Challenge> {
     const ch: X402Challenge = {
       version: "x402-maroo-1", challengeId: randomBytes(16).toString("hex"), network: this.config.networkName, chainId: this.config.chainId,
-      asset: "OKRW", tokenAddress: this.config.okrwAddress, payTo: i.payTo, amountMinor: i.amountMinor.toString(), resource: i.resource,
+      asset: "OKRW", tokenAddress: ERC7528_NATIVE_ASSET, payTo: i.payTo, amountMinor: i.amountMinor.toString(), resource: i.resource,
       expiresAt: this.now() + (i.ttlSeconds ?? 300) * 1000, nonce: randomBytes(16).toString("hex"),
     };
     this.challenges.set(ch.challengeId, ch); return ch;
