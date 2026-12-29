@@ -1,0 +1,26 @@
+{
+  "name": "mobile-web3",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "demo": "pnpm --filter @mobile-web3/demo demo",
+    "test:contracts": "cd contracts && forge test -vv",
+    "test:ios": "cd apps/ios-driver && swift test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
+  },
+  "license": "Apache-2.0",
+  "description": "Open-source Mobile Web3 monorepo: local-build phone control, APP2APP, A2A, IFC policy, and Maroo L1 (OKRW/PCL/ERC-8004) settlement",
+  "dependencies": {
+    "@maroo-chain/contracts": "^0.2.0",
+    "@maroo-chain/viem": "^0.9.0",
+    "viem": "^2.58.15"
+  }
+}
