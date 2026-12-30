@@ -1,0 +1,291 @@
+{
+  "status": "proposed",
+  "useCase": "split-bill",
+  "note": "Proposed extension, not part of protocol v1. Unsigned and not executable.",
+  "quotes": [
+    {
+      "status": "proposed",
+      "quoteId": "split-bill-bob",
+      "partnerId": "demo-shop-app",
+      "messageType": "ProposedSplitBill",
+      "terms": {
+        "receiptId": "demo-dinner-001",
+        "receiptHash": "0x5883e5b1ff48015e2a210c7a6cce652be5c63e872a3a599e29203e9f73e2755d",
+        "totalAmount": "30000",
+        "lineItems": [
+          "meal-set-and-drink"
+        ],
+        "currency": "KRW",
+        "amount": "12000",
+        "recipient": "0x000000000000000000000000000000000000a001"
+      },
+      "issuedAt": 1800000000,
+      "expiresAt": 1800003600,
+      "quoteHash": "0xbe3253bbfc029009a411250e97cd3dd78603a18f2f83e773c6bedc50c7b9e098"
+    },
+    {
+      "status": "proposed",
+      "quoteId": "split-bill-carol",
+      "partnerId": "demo-shop-app",
+      "messageType": "ProposedSplitBill",
+      "terms": {
+        "receiptId": "demo-dinner-001",
+        "receiptHash": "0x5883e5b1ff48015e2a210c7a6cce652be5c63e872a3a599e29203e9f73e2755d",
+        "totalAmount": "30000",
+        "lineItems": [
+          "soup-set"
+        ],
+        "currency": "KRW",
+        "amount": "8000",
+        "recipient": "0x000000000000000000000000000000000000a001"
+      },
+      "issuedAt": 1800000000,
+      "expiresAt": 1800003600,
+      "quoteHash": "0xa6ff3a62fc2f19954996b155a73b1736ae3102d71fee838e9fbb5dfa562b18c8"
+    }
+  ],
+  "approvals": [
+    {
+      "id": "bob-participant-1",
+      "partnerId": "demo-shop-app",
+      "quoteId": "split-bill-bob",
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "ProposedSplitBill": [
+            {
+              "name": "quoteHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "partnerIdHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "signerRole",
+              "type": "string"
+            },
+            {
+              "name": "receiptId",
+              "type": "string"
+            },
+            {
+              "name": "receiptHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "totalAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "lineItems",
+              "type": "string[]"
+            },
+            {
+              "name": "currency",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "uint256"
+            },
+            {
+              "name": "recipient",
+              "type": "address"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "deadline",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "ProposedSplitBill",
+        "domain": {
+          "name": "MobileWeb3App2AppProposed",
+          "version": "proposed",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d003",
+          "salt": "0x97e930051062ac8747fb11eee7403f58553dd4bf168f9a981521c91a13bd61ff"
+        },
+        "message": {
+          "quoteHash": "0xbe3253bbfc029009a411250e97cd3dd78603a18f2f83e773c6bedc50c7b9e098",
+          "partnerIdHash": "0x97e930051062ac8747fb11eee7403f58553dd4bf168f9a981521c91a13bd61ff",
+          "signer": "0x000000000000000000000000000000000000a002",
+          "signerRole": "participant",
+          "receiptId": "demo-dinner-001",
+          "receiptHash": "0x5883e5b1ff48015e2a210c7a6cce652be5c63e872a3a599e29203e9f73e2755d",
+          "totalAmount": "30000",
+          "lineItems": [
+            "meal-set-and-drink"
+          ],
+          "currency": "KRW",
+          "amount": "12000",
+          "recipient": "0x000000000000000000000000000000000000a001",
+          "nonce": "1015",
+          "deadline": 1800003600
+        }
+      }
+    },
+    {
+      "id": "carol-participant-1",
+      "partnerId": "demo-shop-app",
+      "quoteId": "split-bill-carol",
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "ProposedSplitBill": [
+            {
+              "name": "quoteHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "partnerIdHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "signerRole",
+              "type": "string"
+            },
+            {
+              "name": "receiptId",
+              "type": "string"
+            },
+            {
+              "name": "receiptHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "totalAmount",
+              "type": "uint256"
+            },
+            {
+              "name": "lineItems",
+              "type": "string[]"
+            },
+            {
+              "name": "currency",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "uint256"
+            },
+            {
+              "name": "recipient",
+              "type": "address"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "deadline",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "ProposedSplitBill",
+        "domain": {
+          "name": "MobileWeb3App2AppProposed",
+          "version": "proposed",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d003",
+          "salt": "0x97e930051062ac8747fb11eee7403f58553dd4bf168f9a981521c91a13bd61ff"
+        },
+        "message": {
+          "quoteHash": "0xa6ff3a62fc2f19954996b155a73b1736ae3102d71fee838e9fbb5dfa562b18c8",
+          "partnerIdHash": "0x97e930051062ac8747fb11eee7403f58553dd4bf168f9a981521c91a13bd61ff",
+          "signer": "0x000000000000000000000000000000000000a003",
+          "signerRole": "participant",
+          "receiptId": "demo-dinner-001",
+          "receiptHash": "0x5883e5b1ff48015e2a210c7a6cce652be5c63e872a3a599e29203e9f73e2755d",
+          "totalAmount": "30000",
+          "lineItems": [
+            "soup-set"
+          ],
+          "currency": "KRW",
+          "amount": "8000",
+          "recipient": "0x000000000000000000000000000000000000a001",
+          "nonce": "1016",
+          "deadline": 1800003600
+        }
+      }
+    }
+  ],
+  "referenceReceipt": {
+    "receiptId": "demo-dinner-001",
+    "currency": "KRW",
+    "total": "30000",
+    "items": [
+      {
+        "name": "meal-set",
+        "amount": "10000",
+        "assignedTo": "alice"
+      },
+      {
+        "name": "meal-set-and-drink",
+        "amount": "12000",
+        "assignedTo": "bob"
+      },
+      {
+        "name": "soup-set",
+        "amount": "8000",
+        "assignedTo": "carol"
+      }
+    ]
+  }
+}

@@ -1,0 +1,157 @@
+{
+  "status": "proposed",
+  "useCase": "event-participation-reward",
+  "note": "Proposed extension, not part of protocol v1. Unsigned and not executable.",
+  "quotes": [
+    {
+      "status": "proposed",
+      "quoteId": "event-participation-reward-participation",
+      "partnerId": "demo-content-app",
+      "messageType": "ProposedParticipationReward",
+      "terms": {
+        "eventId": "demo-expo-001",
+        "participationId": "demo-participation-001",
+        "sharedFields": [
+          "displayName"
+        ],
+        "dataRecipient": "0x000000000000000000000000000000000000c001",
+        "purpose": "issue_session_certificate",
+        "retentionDays": "7",
+        "marketingConsent": false,
+        "currency": "DEMO",
+        "amount": "200",
+        "rewardRecipient": "0x000000000000000000000000000000000000a001"
+      },
+      "issuedAt": 1800000000,
+      "expiresAt": 1800003600,
+      "quoteHash": "0x937783ab756c330c8fc7f7f118456a9cc3d69208d3d524f05b66ef927804efcb"
+    }
+  ],
+  "approvals": [
+    {
+      "id": "participation-participant-1",
+      "partnerId": "demo-content-app",
+      "quoteId": "event-participation-reward-participation",
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "ProposedParticipationReward": [
+            {
+              "name": "quoteHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "partnerIdHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "signerRole",
+              "type": "string"
+            },
+            {
+              "name": "eventId",
+              "type": "string"
+            },
+            {
+              "name": "participationId",
+              "type": "string"
+            },
+            {
+              "name": "sharedFields",
+              "type": "string[]"
+            },
+            {
+              "name": "dataRecipient",
+              "type": "address"
+            },
+            {
+              "name": "purpose",
+              "type": "string"
+            },
+            {
+              "name": "retentionDays",
+              "type": "uint256"
+            },
+            {
+              "name": "marketingConsent",
+              "type": "bool"
+            },
+            {
+              "name": "currency",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "uint256"
+            },
+            {
+              "name": "rewardRecipient",
+              "type": "address"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "deadline",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "ProposedParticipationReward",
+        "domain": {
+          "name": "MobileWeb3App2AppProposed",
+          "version": "proposed",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d002",
+          "salt": "0x63204bdb1ffe3d005c59e3aded9110634c5f2c944e5bd638fbbf274a4d31bf82"
+        },
+        "message": {
+          "quoteHash": "0x937783ab756c330c8fc7f7f118456a9cc3d69208d3d524f05b66ef927804efcb",
+          "partnerIdHash": "0x63204bdb1ffe3d005c59e3aded9110634c5f2c944e5bd638fbbf274a4d31bf82",
+          "signer": "0x000000000000000000000000000000000000a001",
+          "signerRole": "participant",
+          "eventId": "demo-expo-001",
+          "participationId": "demo-participation-001",
+          "sharedFields": [
+            "displayName"
+          ],
+          "dataRecipient": "0x000000000000000000000000000000000000c001",
+          "purpose": "issue_session_certificate",
+          "retentionDays": "7",
+          "marketingConsent": false,
+          "currency": "DEMO",
+          "amount": "200",
+          "rewardRecipient": "0x000000000000000000000000000000000000a001",
+          "nonce": "1017",
+          "deadline": 1800003600
+        }
+      }
+    }
+  ]
+}

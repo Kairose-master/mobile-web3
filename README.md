@@ -118,6 +118,8 @@ Implement `PartnerValueApp` to connect another points program. The [custom partn
 
 This version accepts only apps marked `fictional: true`, so it cannot register a production partner.
 
+[Use-case examples](./examples/use-cases/): eight illustrative approval scenarios, showing what v1 supports and what needs an extension.
+
 ## Packages and architecture
 
 | Package | Purpose |

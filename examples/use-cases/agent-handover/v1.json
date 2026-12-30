@@ -1,0 +1,465 @@
+{
+  "status": "v1",
+  "useCase": "agent-handover",
+  "note": "Independent Level 2 messages. Register both revocations, and revoke outstanding approvals, before granting new mandates. v1 does not make this group atomic.",
+  "messages": [
+    {
+      "id": "revoke-mandate-demo-reading-app",
+      "description": "Revoke the old assistant's mandate at this partner.",
+      "partnerId": "demo-reading-app",
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "Revocation": [
+            {
+              "name": "targetId",
+              "type": "bytes32"
+            },
+            {
+              "name": "targetKind",
+              "type": "uint8"
+            },
+            {
+              "name": "owner",
+              "type": "address"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "revokedAt",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "Revocation",
+        "domain": {
+          "name": "MobileWeb3App2App",
+          "version": "1",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d001",
+          "salt": "0x7d5c9abe1afae1e0aa16417107f701619fc5b473689d57f156764fef92a225a8"
+        },
+        "message": {
+          "targetId": "0x27a381b3d123570c57b38b47d635329e262a8dca88953276a2f244c0b2c85249",
+          "targetKind": 0,
+          "owner": "0x000000000000000000000000000000000000a001",
+          "nonce": "1018",
+          "revokedAt": 1800000060
+        }
+      }
+    },
+    {
+      "id": "revoke-approval-demo-reading-app",
+      "description": "Revoke an outstanding unsubmitted approval at this partner.",
+      "partnerId": "demo-reading-app",
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "Revocation": [
+            {
+              "name": "targetId",
+              "type": "bytes32"
+            },
+            {
+              "name": "targetKind",
+              "type": "uint8"
+            },
+            {
+              "name": "owner",
+              "type": "address"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "revokedAt",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "Revocation",
+        "domain": {
+          "name": "MobileWeb3App2App",
+          "version": "1",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d001",
+          "salt": "0x7d5c9abe1afae1e0aa16417107f701619fc5b473689d57f156764fef92a225a8"
+        },
+        "message": {
+          "targetId": "0xc3e2092826ae0773137f4a432fc0787f1e797aa1a7c000575100fac0586c13e3",
+          "targetKind": 1,
+          "owner": "0x000000000000000000000000000000000000a001",
+          "nonce": "1019",
+          "revokedAt": 1800000060
+        }
+      }
+    },
+    {
+      "id": "revoke-mandate-demo-content-app",
+      "description": "Revoke the old assistant's mandate at this partner.",
+      "partnerId": "demo-content-app",
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "Revocation": [
+            {
+              "name": "targetId",
+              "type": "bytes32"
+            },
+            {
+              "name": "targetKind",
+              "type": "uint8"
+            },
+            {
+              "name": "owner",
+              "type": "address"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "revokedAt",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "Revocation",
+        "domain": {
+          "name": "MobileWeb3App2App",
+          "version": "1",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d002",
+          "salt": "0x63204bdb1ffe3d005c59e3aded9110634c5f2c944e5bd638fbbf274a4d31bf82"
+        },
+        "message": {
+          "targetId": "0x05fea3420a570dc6e7cf01c711b028dc32ce85adbb0db9b581c4f3b11cc62d20",
+          "targetKind": 0,
+          "owner": "0x000000000000000000000000000000000000a001",
+          "nonce": "1020",
+          "revokedAt": 1800000060
+        }
+      }
+    },
+    {
+      "id": "revoke-approval-demo-content-app",
+      "description": "Revoke an outstanding unsubmitted approval at this partner.",
+      "partnerId": "demo-content-app",
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "Revocation": [
+            {
+              "name": "targetId",
+              "type": "bytes32"
+            },
+            {
+              "name": "targetKind",
+              "type": "uint8"
+            },
+            {
+              "name": "owner",
+              "type": "address"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "revokedAt",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "Revocation",
+        "domain": {
+          "name": "MobileWeb3App2App",
+          "version": "1",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d002",
+          "salt": "0x63204bdb1ffe3d005c59e3aded9110634c5f2c944e5bd638fbbf274a4d31bf82"
+        },
+        "message": {
+          "targetId": "0xc56fa5b0d1c8de44a37237136795fc96a719ec082311b3daa98176228e0f75ec",
+          "targetKind": 1,
+          "owner": "0x000000000000000000000000000000000000a001",
+          "nonce": "1021",
+          "revokedAt": 1800000060
+        }
+      }
+    },
+    {
+      "id": "grant-demo-reading-app",
+      "description": "Register a conversion limit for the new assistant. Every conversion still needs owner approval.",
+      "partnerId": "demo-reading-app",
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "DelegationMandate": [
+            {
+              "name": "mandateId",
+              "type": "bytes32"
+            },
+            {
+              "name": "partnerIdHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "owner",
+              "type": "address"
+            },
+            {
+              "name": "agentIdHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "maxPerTxOkrwMinor",
+              "type": "uint256"
+            },
+            {
+              "name": "maxWindowOkrwMinor",
+              "type": "uint256"
+            },
+            {
+              "name": "windowSeconds",
+              "type": "uint256"
+            },
+            {
+              "name": "allowedDirections",
+              "type": "uint8"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "expiresAt",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "DelegationMandate",
+        "domain": {
+          "name": "MobileWeb3App2App",
+          "version": "1",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d001",
+          "salt": "0x7d5c9abe1afae1e0aa16417107f701619fc5b473689d57f156764fef92a225a8"
+        },
+        "message": {
+          "mandateId": "0xe58274c335514e51d868652515652427794e73dcd8907baf840a6c526ed9c29c",
+          "partnerIdHash": "0x7d5c9abe1afae1e0aa16417107f701619fc5b473689d57f156764fef92a225a8",
+          "owner": "0x000000000000000000000000000000000000a001",
+          "agentIdHash": "0xfee5aa6608ba07af4bc83a112afc1cf893fcb69efcc2872fc593f378ec702d15",
+          "maxPerTxOkrwMinor": "1000000000000000000000",
+          "maxWindowOkrwMinor": "5000000000000000000000",
+          "windowSeconds": 86400,
+          "allowedDirections": 1,
+          "nonce": "1022",
+          "expiresAt": 1800604800
+        }
+      }
+    },
+    {
+      "id": "grant-demo-content-app",
+      "description": "Register a conversion limit for the new assistant. Every conversion still needs owner approval.",
+      "partnerId": "demo-content-app",
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "DelegationMandate": [
+            {
+              "name": "mandateId",
+              "type": "bytes32"
+            },
+            {
+              "name": "partnerIdHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "owner",
+              "type": "address"
+            },
+            {
+              "name": "agentIdHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "maxPerTxOkrwMinor",
+              "type": "uint256"
+            },
+            {
+              "name": "maxWindowOkrwMinor",
+              "type": "uint256"
+            },
+            {
+              "name": "windowSeconds",
+              "type": "uint256"
+            },
+            {
+              "name": "allowedDirections",
+              "type": "uint8"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "expiresAt",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "DelegationMandate",
+        "domain": {
+          "name": "MobileWeb3App2App",
+          "version": "1",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d002",
+          "salt": "0x63204bdb1ffe3d005c59e3aded9110634c5f2c944e5bd638fbbf274a4d31bf82"
+        },
+        "message": {
+          "mandateId": "0x33a708043298906df6d2827fcde9345958a217b870dc73c0f3766dd3d97a4f79",
+          "partnerIdHash": "0x63204bdb1ffe3d005c59e3aded9110634c5f2c944e5bd638fbbf274a4d31bf82",
+          "owner": "0x000000000000000000000000000000000000a001",
+          "agentIdHash": "0xfee5aa6608ba07af4bc83a112afc1cf893fcb69efcc2872fc593f378ec702d15",
+          "maxPerTxOkrwMinor": "1000000000000000000000",
+          "maxWindowOkrwMinor": "5000000000000000000000",
+          "windowSeconds": 86400,
+          "allowedDirections": 1,
+          "nonce": "1023",
+          "expiresAt": 1800604800
+        }
+      }
+    }
+  ]
+}
