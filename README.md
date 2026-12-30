@@ -12,7 +12,7 @@ This is an independent prototype with fictional partner apps and no real funds. 
 
 **[▶ Watch with narration (51s)](https://github.com/Kairose-master/mobile-web3/blob/main/docs/assets/demo-ios-en.mp4)**
 
-<sub>Two native apps on the iOS Simulator. The owner rejects the first request, then approves the second with an EIP-712 signature created in MW3 Wallet. It settles on local Anvil, and reusing the approval is refused with `NonceAlreadyUsed`. The agent is scripted, not an LLM; the key is for demo use, and no real funds are involved. [Run the iOS demo](./examples/ios/).</sub>
+<sub>Two native apps on the iOS Simulator. The owner rejects the first request, then approves the second with an EIP-712 signature created in MW3 Wallet. It settles on local Anvil, and reusing the approval is refused with `NonceAlreadyUsed`. The agent is scripted, not an LLM; the key is for demo use, and no real funds are involved. [Run the iOS demo](./examples/ios/) with one command: `pnpm demo:ios`.</sub>
 
 https://github.com/user-attachments/assets/67c790c2-739d-42e3-81fa-7a9a14cc2c5c
 

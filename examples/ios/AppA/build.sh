@@ -2,7 +2,7 @@
 # Usage: build.sh [simulator-udid]   Builds the app; installs it when a UDID is given.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-app="/tmp/mobile-web3-ios-build/AppA/MW3Partner.app"
+app="${MW3_BUILD_ROOT:-${TMPDIR:-/tmp}/mobile-web3-ios-build}/AppA/MW3Partner.app"
 rm -rf "$app"
 mkdir -p "$app"
 xcrun --sdk iphonesimulator swiftc -swift-version 5 -O -parse-as-library \

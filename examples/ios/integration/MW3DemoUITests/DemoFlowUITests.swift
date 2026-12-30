@@ -30,7 +30,7 @@ final class DemoFlowUITests: XCTestCase {
         // Wallet first: it creates its key and registers its address.
         step("launch-wallet")
         wallet.launch()
-        XCTAssertTrue(element("b.return", in: wallet).waitForExistence(timeout: 60), "Wallet home did not appear")
+        XCTAssertTrue(element("b.return", in: wallet).waitForExistence(timeout: 120), "Wallet home did not appear")
         try waitForRegisteredOwner()
         hold()
 
@@ -88,7 +88,7 @@ final class DemoFlowUITests: XCTestCase {
         waitForStatus("Quote received")
         tap("a.send", in: partner)
         waitForForeground(wallet)
-        XCTAssertTrue(element("b.approve", in: wallet).waitForExistence(timeout: 30), "Wallet did not show the quote")
+        XCTAssertTrue(element("b.approve", in: wallet).waitForExistence(timeout: 60), "Wallet did not show the quote")
         XCTAssertTrue(element("b.reject", in: wallet).exists, "Wallet did not offer Reject")
     }
 
@@ -107,7 +107,7 @@ final class DemoFlowUITests: XCTestCase {
 
     private func tap(_ id: String, in app: XCUIApplication) {
         let target = element(id, in: app)
-        XCTAssertTrue(target.waitForExistence(timeout: 20), "\(id) did not appear")
+        XCTAssertTrue(target.waitForExistence(timeout: 60), "\(id) did not appear")
         hold()
         let deadline = Date().addingTimeInterval(10)
         while !(target.isEnabled && target.isHittable) && Date() < deadline {
@@ -119,7 +119,7 @@ final class DemoFlowUITests: XCTestCase {
         target.tap()
     }
 
-    private func waitForStatus(_ expected: String, timeout: TimeInterval = 45) {
+    private func waitForStatus(_ expected: String, timeout: TimeInterval = 120) {
         let status = element("a.status", in: partner)
         let deadline = Date().addingTimeInterval(timeout)
         var seen = "<missing>"
@@ -136,7 +136,7 @@ final class DemoFlowUITests: XCTestCase {
     }
 
     /// Waits for a real URL-scheme switch, accepting the iOS confirmation if shown.
-    private func waitForForeground(_ app: XCUIApplication, timeout: TimeInterval = 45) {
+    private func waitForForeground(_ app: XCUIApplication, timeout: TimeInterval = 120) {
         let open = springboard.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["Open", "열기"])).firstMatch
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
@@ -155,7 +155,7 @@ final class DemoFlowUITests: XCTestCase {
     // MARK: - Independent balance checks
 
     private func waitForRegisteredOwner() throws {
-        let deadline = Date().addingTimeInterval(15)
+        let deadline = Date().addingTimeInterval(60)
         while Date() < deadline {
             if try readState().owner != nil { return }
             sleepFor(0.5)

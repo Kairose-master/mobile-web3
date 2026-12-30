@@ -1,62 +1,120 @@
+**Language:** English | [한국어](./README.ko.md)
+
 # iOS owner-approval demo
 
 Two native SwiftUI apps show that an agent can request a conversion, but only the owner's wallet can approve it. The first request is rejected. The second is approved, signed in the wallet and settled on a local Anvil chain, and reusing its signature is refused with `NonceAlreadyUsed`.
 
 > **Local demo only.** It runs on the iOS Simulator with local Anvil, a demo key and no real funds. The "AI agent" is a scripted button, not an LLM.
 
-## Contents
-
-| Path | Purpose |
-| --- | --- |
-| [`AppA/`](./AppA/) | **MW3 Partner**: requests the conversion and submits the owner's signed approval |
-| [`AppB/`](./AppB/) | **MW3 Wallet**: shows the quote, then signs or rejects it |
-| [`server/`](./server/) | Starts Anvil, deploys and funds `OkrwConversionPool`, and connects the apps to the [reference partner server](../partner-server/) |
-| [`integration/`](./integration/README.md) | Build scripts, end-to-end UI test, recording and troubleshooting |
-
 ## Run it
 
 You need:
 
-- macOS on Apple silicon, with Xcode and an iOS 17 or later simulator
-- Node.js 22.13 or later and pnpm 10 or later
+- A Mac with Apple silicon
+- [Xcode](https://apps.apple.com/app/xcode/id497799835), opened once, with an iOS 17 or later simulator runtime
+- [Node.js](https://nodejs.org/) 22.13 or later and [pnpm](https://pnpm.io/installation) 10 or later
 - [Foundry](https://getfoundry.sh/) (`anvil` and `forge`)
 
-From the repository root, build the packages, then create and boot a simulator:
-
 ```bash
+git clone https://github.com/Kairose-master/mobile-web3.git
+cd mobile-web3
 pnpm install
-pnpm build
-xcrun simctl create "mobile-web3 Demo" "iPhone 17 Pro"   # first time only
-xcrun simctl boot "mobile-web3 Demo"
-# Open the simulator window: Xcode 27 uses Device Hub
-open -a /Applications/Xcode.app/Contents/Applications/DeviceHub.app
-# Older Xcode uses Simulator.app instead: open -a Simulator
+pnpm demo:ios
 ```
 
-Build and install both apps, then start the server and leave it running:
+The command checks these requirements and tells you how to fix anything missing. It then installs dependencies if needed, builds everything, boots a simulator, starts the local chain and server, and runs the whole flow with a UI test. No Apple developer account is needed.
+
+A successful run ends with the settlement transaction and the refused replay:
+
+```text
+==> Demo passed
+Rejected:        first request; nothing was signed and no balance changed
+Settled:         0x… (block 3, local Anvil)
+Replay refused:  NonceAlreadyUsed (reverted transaction 0x…)
+```
+
+The exit code is 0 only if every step passed. The simulator window stays closed in this mode; open Device Hub or Simulator yourself if you want to watch.
+
+### Play the owner yourself
 
 ```bash
-examples/ios/integration/build-all.sh
-pnpm exec tsx examples/ios/server/run.ts
+pnpm demo:ios --manual
 ```
 
-When the server prints "ready", open **MW3 Wallet** first so it can register its address, then open **MW3 Partner**. To run the flow automatically or record it, follow the [integration guide](./integration/README.md).
+This opens Device Hub (Xcode 27) or Simulator (older Xcode), then **MW3 Wallet**, which registers its address, and then **MW3 Partner**. Follow the printed steps, and press Ctrl+C when you are done.
 
-### What the build scripts do
+### Record a video
 
-- `integration/build-all.sh` finds the simulator and passes its UDID to both app builds, so it **also installs the apps**. The simulator must be booted.
-- To build without installing, run `AppA/build.sh` and `AppB/build.sh` with no argument. Pass a UDID to install as well.
-- Apps are written to `/tmp/mobile-web3-ios-build/`, outside the repository, with ad-hoc signatures.
-- `AppB/build.sh` generates `signer.js` inside the app bundle and rewrites the tracked `AppB/THIRD_PARTY_LICENSES.txt`. Commit that file if a dependency update changes it.
+```bash
+pnpm demo:ios --record out.mp4
+pnpm demo:ios --manual --record out.mp4
+```
+
+The path is relative to the directory you run the command from. An existing file is never overwritten. An automatic recording begins with the UI test starting up, so you may want to trim the start. In manual mode, Ctrl+C finishes the video before the demo exits. If a run fails, its partial recording is kept, but it does not show a completed demo.
+
+### Options
+
+| Option or variable | Purpose |
+| --- | --- |
+| `--manual` | Use the apps yourself until Ctrl+C |
+| `--record <file.mp4>` | Record the simulator screen |
+| `--help` | Show usage |
+| `MW3_UDID` | Use a specific simulator |
+| `MW3_SIM_NAME` | Reuse the simulator with this name (default `mobile-web3 Demo`) |
+| `MW3_PAUSE` | Seconds the automatic flow pauses before each tap (default `2.5`) |
+
+### What it cleans up
+
+On success, failure or Ctrl+C, the command stops the server, Anvil, the UI test and the recorder, and deletes its temporary build directory. It shuts down a simulator only if it booted it, and deletes one only if it created it. On a simulator that was already running, it closes the demo apps but leaves them installed. Dependencies and the usual `dist/` and `contracts/out/` build output stay in the repository, ignored by Git.
+
+## Troubleshooting
+
+- **The first boot is slow.** A new simulator can take several minutes to boot for the first time, and longer on a Mac with 8 GB of memory. The command waits up to 20 minutes and reports progress. To avoid repeating a first boot on every run, create a simulator that the demo will reuse:
+
+  ```bash
+  xcrun simctl create "mobile-web3 Demo" "iPhone 17 Pro"
+  ```
+
+- **The simulator is slow or a step times out.** Close other apps and simulators, then run the command again. The next run is usually faster.
+- **"Port 8788 is already in use".** The message names the program using it. The demo never stops that program; close it yourself and try again. The port is fixed because both apps have it built in, so only one demo can run at a time on a Mac. Anvil and the partner server use free ports.
+- **"No iOS 17 or later simulator runtime is installed".** Run `xcodebuild -downloadPlatform iOS`.
+- **"Xcode is not ready".** Open Xcode once, then run `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`.
+- **The phone is not visible in manual mode.** Select the simulator named in the terminal in Device Hub or Simulator.
+- **The process was killed with `kill -9`.** Nothing can clean up in that case. Find what remains with `lsof -nP -iTCP:8788 -sTCP:LISTEN` and `pgrep -fl anvil`.
 
 ## How it works
 
-1. MW3 Partner requests a quote for 20,000 points to 1,000 OKRW and opens MW3 Wallet with it.
-2. The wallet checks that the displayed quote matches the data to be signed.
-3. If the owner taps **Reject**, nothing is signed and balances do not change.
-4. If the owner taps **Approve and sign**, the wallet creates an EIP-712 signature and returns it to MW3 Partner.
-5. MW3 Partner submits the approval. The server settles it through `settleOutboundWithOwnerApproval`.
-6. **Try replay** sends the same signed approval to the contract again, which refuses it.
+```text
+                 mw3-wallet://approve (quote)
+  +-------------+ ---------------------------> +-------------+
+  | MW3 Partner |                              | MW3 Wallet  |
+  |   (App A)   | <--------------------------- |   (App B)   |
+  +-------------+  mw3-partner://callback      +-------------+
+         |         (signature or rejection)           |
+         | HTTP: state, request,                      | HTTP: register
+         | submit, reject, replay                     | (address only)
+         v                                            v
+  +----------------------------------------------------------+
+  | Demo server, 127.0.0.1:8788                              |
+  |   calls the reference partner server for quotes and      |
+  |   conversions (HTTP, free local port)                    |
+  +----------------------------------------------------------+
+         | JSON-RPC: deploy, settle, replay, read balances
+         v
+  +----------------------------------------------------------+
+  | Anvil (free local port): OkrwConversionPool contract     |
+  +----------------------------------------------------------+
+```
+
+The apps exchange quotes and decisions only through URL schemes. Both also call the demo server directly, but neither app talks to Anvil.
+
+1. MW3 Wallet creates its demo key and registers its address with the server.
+2. MW3 Partner requests a quote for 20,000 points to 1,000 OKRW and opens MW3 Wallet with it.
+3. The wallet checks that the displayed quote matches the data to be signed.
+4. If the owner taps **Reject**, nothing is signed. MW3 Partner cancels the request and balances do not change.
+5. If the owner taps **Approve and sign**, the wallet creates an EIP-712 signature and returns it to MW3 Partner.
+6. MW3 Partner submits the approval. The server settles it through `settleOutboundWithOwnerApproval`.
+7. **Try replay** makes the server send the same signed approval to the contract again, which refuses it.
 
 ### Links between the apps
 
@@ -69,7 +127,7 @@ Payloads are JSON encoded as unpadded base64url. `mw3-wallet://setup` and `mw3-p
 
 ### Demo server API
 
-Both apps use `http://127.0.0.1:8788`. Errors return a non-2xx status with `error` and `message`.
+Errors return a non-2xx status with `error` and `message`.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -84,7 +142,9 @@ The approval follows the protocol's [owner approval schema](../../docs/spec/v1/s
 
 ## Signing and keys
 
-The wallet signs with [viem](https://github.com/wevm/viem) 2.58.15, which uses `@noble/curves` 1.9.1 and `@noble/hashes` 1.8.0. All three are MIT licensed. They are bundled into `signer.js` and run in Apple's JavaScriptCore inside the wallet. The [license texts](./AppB/THIRD_PARTY_LICENSES.txt) are included in the app.
+The apps are signed ad hoc for the simulator, without a developer team.
+
+The wallet signs approvals with [viem](https://github.com/wevm/viem) 2.58.15, which uses `@noble/curves` 1.9.1 and `@noble/hashes` 1.8.0. All three are MIT licensed. They are bundled into `signer.js` and run in Apple's JavaScriptCore inside the wallet. The [license texts](./AppB/THIRD_PARTY_LICENSES.txt) are included in the app.
 
 The wallet generates its own demo key on first launch and keeps it in its Keychain. It sends only its address and signatures. The server separately uses Anvil's published test keys to deploy the contract and submit transactions.
 
@@ -94,10 +154,20 @@ The wallet generates its own demo key on first launch and keeps it in its Keycha
 - **Demo key handling.** Signing needs only a tap, with no Face ID or passcode, and the key is loaded into app memory. Do not use this wallet for real assets.
 - **Custom URL schemes do not prove which app sent a request.** Another app could claim the same scheme.
 - **One direction.** The demo converts points to OKRW only.
-- **Temporary state.** Points and the Anvil chain reset when the server restarts. The wallet key remains on the simulator.
+- **Temporary state.** Points and the Anvil chain reset when the server restarts. The wallet key remains on a reused simulator.
 - **Fictional partner and no external audit.** See the [project limitations](../../README.md#honest-limitations).
 
-## Other tests
+## Contents and development
+
+| Path | Purpose |
+| --- | --- |
+| [`demo.mjs`](./demo.mjs) | The `pnpm demo:ios` command, started by [`demo.sh`](./demo.sh) |
+| [`AppA/`](./AppA/) | **MW3 Partner**: requests the conversion and submits the owner's signed approval |
+| [`AppB/`](./AppB/) | **MW3 Wallet**: shows the quote, then signs or rejects it |
+| [`server/`](./server/) | Starts Anvil, deploys and funds `OkrwConversionPool`, and connects the apps to the [reference partner server](../partner-server/) |
+| [`integration/`](./integration/README.md) | UI test, and scripts for running each stage separately |
+
+Other tests:
 
 - `AppA/test.sh` tests the partner app's logic on macOS, without a simulator.
 - `AppB/test/run.sh <UDID>` compares wallet signatures with viem and the protocol package. It needs a booted simulator and an existing `AppB` build.
