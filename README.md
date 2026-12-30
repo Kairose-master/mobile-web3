@@ -8,13 +8,13 @@ An open-source App2App SDK where AI agents can only request conversions between 
 
 This is an independent prototype with fictional partner apps and no real funds. It is not affiliated with Maroo. See [what runs where](#what-runs-where).
 
-![Demo preview](./docs/assets/demo-preview.svg)
+![Two iOS apps: the owner rejects one conversion, approves another, and a replay is refused](./docs/assets/demo-ios.gif)
 
-<sub>Excerpt from a real `pnpm demo` run in local simulation mode, recorded 2026-12-30. The recorded output is in Korean; all six scenarios pass.</sub>
+<sub>Two native apps on the iOS Simulator. The owner rejects the first request, then approves the second with an EIP-712 signature created in MW3 Wallet. It settles on local Anvil, and reusing the approval is refused with `NonceAlreadyUsed`. The agent is scripted, not an LLM; the key is for demo use, and no real funds are involved. [Run the iOS demo](./examples/ios/).</sub>
 
 ## 60-second quickstart
 
-Requires Node.js `>= 22.13` (for `node:sqlite`) and pnpm `>= 10`. Foundry is not needed.
+Requires Node.js `>= 22.13` (for `node:sqlite`) and pnpm `>= 10`. This quickstart runs the command-line simulation and does not need Foundry.
 
 ```bash
 git clone https://github.com/Kairose-master/mobile-web3.git
@@ -24,6 +24,8 @@ pnpm demo:sim
 ```
 
 For the web UI, run `pnpm build && pnpm demo:ui` and open <http://127.0.0.1:3402/?lang=en>.
+
+The iOS demo shown above has a separate setup that requires an Apple silicon Mac, Xcode and Foundry. See [`examples/ios`](./examples/ios/).
 
 ## Why
 
@@ -134,7 +136,7 @@ Read the architecture guide in [English](./docs/architecture.md) or [Korean](./d
 | Environment | What runs |
 | :--- | :--- |
 | **Local simulation** | Partner apps, balances, the bundled MCP server and the command-line demo. All in memory |
-| **Local Anvil** | On-chain pool settlement, escrow and the x402 end-to-end flow. Uses Anvil's public dev keys only |
+| **Local Anvil** | On-chain pool settlement, escrow, the x402 end-to-end flow and the [iOS demo](./examples/ios/). Uses Anvil's public dev keys, plus a demo owner key generated in the iOS wallet |
 | **Maroo testnet** | **Read-only** checks of a native balance and the ERC-8004 registries. No private keys, no transactions, no deployed contracts |
 | **Phone control** | Mock driver in the demo, injected clients in driver tests. **Untested on real devices** |
 

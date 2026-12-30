@@ -19,6 +19,7 @@ Current state of the 0.1.0 prototype. Nothing has been published to npm or deplo
 - `OkrwConversionPool` Solidity contract with outbound settlement and inbound escrow, tested with Foundry and a local Anvil chain.
 - Phone control with a default-deny allowlist and lock-screen detection that fails closed.
 - CLI demo and a web demo in Korean and English.
+- iOS Simulator demo in `examples/ios` with separate partner and wallet apps. It covers owner rejection, EIP-712 approval, settlement on local Anvil and replay refusal.
 - GitHub Actions CI, contribution and security guides, and issue and pull request templates.
 - npm package metadata and the `typecheck`, `demo:sim`, and `demo:x402-anvil` scripts.
 
