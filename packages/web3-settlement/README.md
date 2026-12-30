@@ -53,6 +53,7 @@ Use a `payTo` address that receives payments only through this method. Used paym
 ## Limits
 
 - x402 supports direct native transfers with signature binding only: no ERC-20, no `/supported` endpoint, no request-hash calculation and no store shared across hosts. See the [architecture guide](../../docs/architecture.md#5-x402-v2-native-payments).
+- The pool pays out only against an owner's EIP-712 approval. Pass `getOwnerApproval` to `toOkrwPoolSettler()`; it receives the `conversionId`, recipient and amount that the owner must sign. Without it, outbound settlement fails with `OWNER_APPROVAL_REQUIRED`.
 - `OkrwConversionPoolClient.toOkrwPoolSettler()` needs a wrapper before production use. Its `getOutboundSettlementStatus` returns `{ isSettled, recipient, amount }`, while the coordinator expects `{ status, txHash }`. Without the wrapper, a failed outbound settlement stays pending instead of being resolved.
 
 This is an independent project, not affiliated with or endorsed by Maroo.

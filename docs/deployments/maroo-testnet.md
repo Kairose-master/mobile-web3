@@ -4,7 +4,11 @@
 >
 > **Deployment: complete.** `OkrwConversionPool` was deployed on 2026-12-30 at [`0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), and its source is verified on the explorer. A future testnet reset would erase this deployment.
 
-The end-to-end run and the level 1 conformance run below both settled on this contract. Default local behavior and the iOS demo still use local chains.
+The end-to-end run and the level 1 conformance run below both settled on this contract. The maintainer also confirmed a [settlement between two iOS apps](#ios-app-to-app-settlement) on it.
+
+`pnpm demo:ios` always uses local Anvil and has no network option. `pnpm demo:llm-agent`, the server for the LLM agent iOS app, uses Maroo testnet by default. See [Run on Maroo testnet](../../examples/ios/README.md#run-on-maroo-testnet).
+
+> **The deployed contract is older than the current source.** It was built from commit `542511d` and still has `settle(bytes32,address,uint256)`, which lets the coordinator pay without an owner signature. The current source removes that function. The settlements recorded below used `settleOutboundWithOwnerApproval`, whose interface has not changed.
 
 ## Network
 
@@ -87,6 +91,21 @@ The replay's revert reason, `NonceAlreadyUsed`, was read by repeating the call w
 | Pool | 20 tOKRW | 18 tOKRW | 18 tOKRW |
 | Coordinator (pays gas) | 40 tOKRW | 37.838641 tOKRW | 36.487795 tOKRW |
 | Owner points | 1000000 | 999800 | 999800 |
+
+## iOS app-to-app settlement
+
+**Status: confirmed by the maintainer.** On 2026-12-30 a conversion between two iOS apps settled on this contract. The apps' part is the maintainer's report; the transaction data below was read from the explorer and the public RPC.
+
+| Field | Value |
+| :--- | :--- |
+| Transaction | [`0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d) |
+| Block and time | `22394`, 2026-12-30 21:20:54 KST |
+| Function and result | `settleOutboundWithOwnerApproval`, succeeded, emitted `Settled` and `OwnerApprovalSettled` |
+| Conversion | 40 points to 2 tOKRW, `0xacf116ddcd5d25e200578c9c03266f83d89433079c52d798795be4ba1b378134` |
+| Owner and recipient | [`0xf69b1c44da63d05DDA2896CDF32291f42Cc6f5Fe`](https://explorer-testnet.maroo.io/address/0xf69b1c44da63d05DDA2896CDF32291f42Cc6f5Fe) |
+| Submitted by | The coordinator, `0x05bE162ADfd58AA120A8ec525807a2a340e3Cb90` |
+
+The transaction does not show which app or wallet build produced the signature. The MW3 Wallet source in this repository signs only for chain `31337`, so [repeating this run needs a wallet build that accepts chain `4100101`](../../examples/ios/README.md#run-on-maroo-testnet).
 
 ## Conformance run
 

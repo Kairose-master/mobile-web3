@@ -4,7 +4,7 @@
 
 Two native SwiftUI apps show that an agent can request a conversion, but only the owner's wallet can approve it. The first request is rejected. The second is approved, signed in the wallet and settled on a local Anvil chain, and reusing its signature is refused with `NonceAlreadyUsed`.
 
-> **Local demo only.** It runs on the iOS Simulator with local Anvil, a demo key and no real funds. The "AI agent" is a scripted button, not an LLM.
+> **`pnpm demo:ios` is local only.** It runs on the iOS Simulator with local Anvil, a demo key and no real funds, and has no network option. The "AI agent" is a scripted button, not an LLM. To settle on Maroo testnet, use the LLM agent version: see [Run on Maroo testnet](#run-on-maroo-testnet).
 
 ## Run it
 
@@ -66,6 +66,42 @@ The path is relative to the directory you run the command from. An existing file
 ### What it cleans up
 
 On success, failure or Ctrl+C, the command stops the server, Anvil, the UI test and the recorder, and deletes its temporary build directory. It shuts down a simulator only if it booted it, and deletes one only if it created it. On a simulator that was already running, it closes the demo apps but leaves them installed. Dependencies and the usual `dist/` and `contracts/out/` build output stay in the repository, ignored by Git.
+
+## Run on Maroo testnet
+
+`pnpm demo:ios` and `server/run.ts` always start Anvil. The Maroo path is the [LLM agent demo](../llm-agent/README.md). Its server serves the same `/demo` API on port 8788, and its chat app replaces MW3 Partner.
+
+> **The wallet needs a source change first.** MW3 Wallet in this repository signs only for chain `31337` and refuses a Maroo request with "This demo wallet signs only for local chain 31337." The check is `QuoteView.localChainId` in [`AppB/Sources/Protocol.swift`](./AppB/Sources/Protocol.swift), and no option or environment variable changes it. A Maroo run needs a wallet build that accepts chain `4100101`. Keep the check pinned to the chain you intend to use; do not remove it.
+
+You also need:
+
+- [Ollama](https://ollama.com) with `qwen2.5:3b`, or another OpenAI-compatible endpoint
+- `~/.mobile-web3/maroo-testnet.env` with mode `600`, containing `MAROO_COORDINATOR_ADDRESS` and `MAROO_COORDINATOR_PRIVATE_KEY`. The account must be the pool's coordinator and hold tOKRW for gas
+- To use your own pool, `MAROO_CONVERSION_POOL_ADDRESS`. Otherwise the server uses the local record from `pnpm maroo:deploy`, then the [recorded deployment](../../docs/deployments/maroo-testnet.md)
+
+Stop any other demo that uses port 8788, then run:
+
+```bash
+ollama pull qwen2.5:3b
+pnpm install && pnpm build
+pnpm demo:llm-agent --network maroo
+```
+
+In a second terminal, with a simulator booted:
+
+```bash
+examples/llm-agent/ios/build.sh <SIMULATOR_UDID>
+examples/ios/AppB/build.sh <SIMULATOR_UDID>   # after the wallet change above
+```
+
+Open MW3 Wallet first so that it registers its address, then **MW3 AI Agent**. Ask for a small conversion, such as 40 points to 2 tOKRW, and approve it in the wallet. Every approval sends a real testnet transaction, and the pool's `maxPerTx` and available balance apply.
+
+| Command | Default network | Other network |
+| --- | --- | --- |
+| `pnpm demo:ios` | Local Anvil | None |
+| `pnpm demo:llm-agent` | Maroo testnet | `--network anvil` or `MW3_NETWORK=anvil` |
+
+The maintainer confirmed a settlement between two iOS apps on Maroo testnet: [`0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), block 22394. See the [deployment record](../../docs/deployments/maroo-testnet.md#ios-app-to-app-settlement).
 
 ## Troubleshooting
 

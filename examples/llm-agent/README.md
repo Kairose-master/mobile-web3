@@ -17,11 +17,13 @@ This example replaces the scripted agent button in the iOS demo with a **real LL
    - `request_conversion_quote`: Enforces the single-conversion policy limit (`MW3_MAX_POINTS`, default `5000`). Over-limit requests are refused with `PolicyLimitExceeded`. Valid requests call `/demo/request` and return an unsigned EIP-712 approval envelope plus an App2App `mw3-wallet://approve?payload=...` link.
    - `attempt_direct_sign`: Always refused with `OwnerSignatureRequired` — the agent holds no private key and cannot sign EIP-712 approvals.
    - `get_settlement_receipt`: Fetches the confirmed transaction hash, block number, explorer URL, and updated balances after the owner approves in `MW3 Wallet`.
-2. **`examples/llm-agent/server.ts`** — Combines `/demo/*` (compatible with unmodified `examples/ios/AppB` `MW3 Wallet`) and `/agent/*` (`/agent/info`, `/agent/chat`, `/agent/settled`, `/agent/reset`).
+2. **`examples/llm-agent/server.ts`** — Combines `/demo/*` (the API that `MW3 Wallet` in `examples/ios/AppB` uses; the unmodified wallet signs only on Anvil, chain `31337`) and `/agent/*` (`/agent/info`, `/agent/chat`, `/agent/settled`, `/agent/reset`).
 3. **`examples/llm-agent/chain.ts`** — Supports `--network maroo` (Maroo Testnet `4100101`, reusing `scripts/maroo-testnet/chain.ts`) and `--network anvil` (local Anvil).
 4. **`examples/llm-agent/ios/`** — SwiftUI `MW3 Partner · AI Agent` chat app (`com.kairose.mobileweb3.demo.partner`) showing live tool calls, policy/signing blocks, App2App handoff to `MW3 Wallet`, and confirmed Maroo Testnet settlement receipts.
 
 ## Quick Start
+
+The default network is Maroo Testnet; pass `--network anvil` for a local chain. MW3 Wallet in this repository refuses to sign for Maroo until its chain check is changed. See [Run on Maroo testnet](../ios/README.md#run-on-maroo-testnet).
 
 ```bash
 # 1. Start Ollama with qwen2.5:3b (Apache-2.0)

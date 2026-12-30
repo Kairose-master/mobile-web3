@@ -12,7 +12,7 @@ This is an independent prototype with fictional partner apps and no real funds. 
 
 **[▶ Watch with narration (51s)](https://github.com/Kairose-master/mobile-web3/blob/main/docs/assets/demo-ios-en.mp4)**
 
-<sub>Two native apps on the iOS Simulator. The owner rejects the first request, then approves the second with an EIP-712 signature created in MW3 Wallet. It settles on local Anvil, and reusing the approval is refused with `NonceAlreadyUsed`. The agent is scripted, not an LLM; the key is for demo use, and no real funds are involved. [Run the iOS demo](./examples/ios/) with one command: `pnpm demo:ios`.</sub>
+<sub>Two native apps on the iOS Simulator. The owner rejects the first request, then approves the second with an EIP-712 signature created in MW3 Wallet. It settles on local Anvil, and reusing the approval is refused with `NonceAlreadyUsed`. The agent is scripted, not an LLM; the key is for demo use, and no real funds are involved. [Run the iOS demo](./examples/ios/) with one command: `pnpm demo:ios`. That command always uses local Anvil; [the LLM agent version can settle on Maroo testnet](./examples/ios/README.md#run-on-maroo-testnet).</sub>
 
 https://github.com/user-attachments/assets/67c790c2-739d-42e3-81fa-7a9a14cc2c5c
 
@@ -59,7 +59,7 @@ pnpm conformance -- --self-test
 
 **Current maturity: prototype, not production-ready**
 
-- **Settlement has run on local chains and Maroo testnet only.** `OkrwConversionPool` is [deployed and verified on Maroo testnet](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), where the end-to-end and level 1 conformance runs passed. See the [deployment record](./docs/deployments/maroo-testnet.md). Demos still use Anvil or the in-memory Maroo simulator by default.
+- **Settlement has run on local chains and Maroo testnet only.** `OkrwConversionPool` is [deployed and verified on Maroo testnet](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), where the end-to-end and level 1 conformance runs passed. See the [deployment record](./docs/deployments/maroo-testnet.md). The maintainer also confirmed a settlement between two iOS apps there ([transaction](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d)). `pnpm demo:ios` always uses local Anvil. `pnpm demo:llm-agent`, the server for the LLM agent iOS app, uses Maroo testnet unless you pass `--network anvil`; see [how to run it and what the wallet needs](./examples/ios/README.md#run-on-maroo-testnet).
 - **The existing packages predate v1.** They sign approvals with Ed25519, while v1 defines EIP-712 approvals. See the [package mapping](./docs/architecture.md#12-app2app-protocol-v1-mapping).
 - **x402 v2 is a demo.** The native payment flow is separate from owner approval and does not implement the full x402 specification.
 - **ERC-8004 is optional.** [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004) is a draft Ethereum standard, and the protocol does not depend on it.
@@ -144,8 +144,8 @@ Read the architecture guide in [English](./docs/architecture.md) or [Korean](./d
 | Environment | What runs |
 | :--- | :--- |
 | **Local simulation** | Partner apps, balances, the bundled MCP server and the command-line demo. All in memory |
-| **Local Anvil** | On-chain pool settlement, escrow, the x402 end-to-end flow and the [iOS demo](./examples/ios/). Uses Anvil's public dev keys, plus a demo owner key generated in the iOS wallet |
-| **Maroo testnet** | [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), deployed and source-verified on 2026-12-30. The end-to-end run and level 1 conformance run settled there; see the [deployment record](./docs/deployments/maroo-testnet.md). **Read-only** checks of a native balance and the ERC-8004 registries ran before that day's reset |
+| **Local Anvil** | On-chain pool settlement, escrow, the x402 end-to-end flow and the scripted [iOS demo](./examples/ios/) (`pnpm demo:ios`). Uses Anvil's public dev keys, plus a demo owner key generated in the iOS wallet |
+| **Maroo testnet** | [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), deployed and source-verified on 2026-12-30. The end-to-end run, the level 1 conformance run and a maintainer-confirmed settlement between two iOS apps settled there; see the [deployment record](./docs/deployments/maroo-testnet.md). **Read-only** checks of a native balance and the ERC-8004 registries ran before that day's reset |
 | **Phone control** | Mock driver in the demo, injected clients in driver tests. **Untested on real devices** |
 
 ### Honest limitations

@@ -179,7 +179,9 @@ The coordinator moves OKRW through the `OkrwPoolSettler` interface.
 | `SimulatorPoolSettler` over `MarooLocalSimulatorAdapter` | `demo`, `web3-settlement` | In memory |
 | `OkrwConversionPoolClient.toOkrwPoolSettler()` | `web3-settlement` | An EVM chain; tested on Anvil |
 
-The on-chain adapter's status lookup does not match the interface yet: it returns `{ isSettled, recipient, amount }` where the coordinator expects `{ status, txHash }`. Without a wrapper, a failed outbound settlement stays pending and `reconcileOutbound` cannot resolve it.
+The on-chain adapter needs a `getOwnerApproval` option that returns the owner's signed EIP-712 approval. The coordinator's Ed25519 token does not authorize the pool, so without that option outbound settlement fails with `OWNER_APPROVAL_REQUIRED`.
+
+The adapter's status lookup does not match the interface yet: it returns `{ isSettled, recipient, amount }` where the coordinator expects `{ status, txHash }`. Without a wrapper, a failed outbound settlement stays pending and `reconcileOutbound` cannot resolve it.
 
 ### Pool contract
 
@@ -188,10 +190,10 @@ The on-chain adapter's status lookup does not match the interface yet: it return
 | Role | Functions |
 | :--- | :--- |
 | Issuer (fixed at deployment) | `fund`, `withdraw`, `setCoordinator`, `setMaxPerTx`, `setPaused` |
-| Coordinator | `settle`, `releaseInbound`, `refundInbound` |
+| Coordinator | `settleOutboundWithOwnerApproval`, `releaseInbound`, `refundInbound` |
 
 ```
-Outbound   settle(conversionId, recipient, amount)
+Outbound   settleOutboundWithOwnerApproval(approval, signature)
 
 Inbound    depositInbound(conversionId, payer)     None -> Escrowed
              |- releaseInbound(conversionId)       Escrowed -> Released (joins pool liquidity)
@@ -199,8 +201,11 @@ Inbound    depositInbound(conversionId, payer)     None -> Escrowed
 ```
 
 - Escrowed funds are excluded from liquidity, so they cannot be withdrawn or paid out.
-- Each conversion ID works once. A repeat reverts with `DuplicateConversion`.
-- State is recorded before OKRW is sent, and `withdraw`, `settle` and the escrow functions are guarded against reentrancy.
+- Every outbound payment needs an EIP-712 signature from `approval.owner`, and only the coordinator can submit it. The signature covers all approval fields, and its domain binds the chain, contract and partner.
+- `approval.agent` is signed but is not compared with the caller, because the agent requests conversions and has no authority to settle them.
+- The contract does not know which owner belongs to which account or quote. It trusts the coordinator for that.
+- Each conversion ID works once. A repeat reverts with `DuplicateConversion`. Each owner nonce also works once.
+- State is recorded before OKRW is sent, and `withdraw`, `settleOutboundWithOwnerApproval` and the escrow functions are guarded against reentrancy.
 
 ---
 
@@ -342,7 +347,7 @@ The existing packages predate v1. This table shows where each concept lives toda
 | `@mobile-web3/mcp-server` | MCP binding | Ed25519 `approvalToken` instead of an EIP-712 `OwnerApproval` |
 | `@mobile-web3/a2a` | A2A binding | Ed25519 envelopes; the agent card references v1 as an optional extension |
 | `@mobile-web3/web3-settlement` | Settlement; optional x402 payments | x402 is separate from owner approval |
-| `OkrwConversionPool.sol` | On-chain settlement and escrow | Trusts its coordinator and does not verify EIP-712 approvals |
+| `OkrwConversionPool.sol` | On-chain settlement and escrow | Verifies the EIP-712 approval for outbound payments, but trusts its coordinator to match the owner and quote. Inbound approvals are not verified |
 
 The closest lifecycle states are:
 

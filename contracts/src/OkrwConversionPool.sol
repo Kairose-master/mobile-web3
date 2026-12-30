@@ -138,20 +138,6 @@ contract OkrwConversionPool {
     function setPaused(bool p) external onlyIssuer { paused = p; emit PausedSet(p); }
 
     // ---- outbound: pool -> user ----
-    function settle(bytes32 conversionId, address payable recipient, uint256 amount)
-        external nonReentrant onlyCoordinator whenNotPaused
-    {
-        if (recipient == address(0)) revert ZeroAddress();
-        if (amount == 0) revert ZeroAmount();
-        if (amount > maxPerTx) revert ExceedsPerTxCap(amount, maxPerTx);
-        if (outboundSettlements[conversionId].isSettled) revert DuplicateConversion(conversionId);
-        uint256 avail = availablePoolBalance();
-        if (amount > avail) revert InsufficientLiquidity(avail, amount);
-        outboundSettlements[conversionId] = OutboundSettlement(true, recipient, amount);
-        emit Settled(conversionId, recipient, amount);
-        _send(recipient, amount);
-    }
-
     function getOutboundStatus(bytes32 conversionId) external view returns (bool isSettled, address recipient, uint256 amount) {
         OutboundSettlement memory s = outboundSettlements[conversionId];
         return (s.isSettled, s.recipient, s.amount);
@@ -190,7 +176,15 @@ contract OkrwConversionPool {
         emit OwnerNonceRevoked(msg.sender, nonce);
     }
 
-    /// @notice Like `settle`, but the recipient and amount must be signed by the owner. Shares conversion ids with `settle`.
+    /// @notice The only outbound payment path. Each conversion id and each owner nonce settles at most once.
+    /// @dev `approval.agent` is deliberately not compared with msg.sender. The agent only requests a conversion; it has
+    ///      no authority to approve or settle one, and only the coordinator may submit a settlement here. Authority comes
+    ///      from the EIP-712 signature of `approval.owner`, which covers all 12 OwnerApprovalData fields: the amounts,
+    ///      recipient, nonce and deadline as well as `agent` and `agentIdHash`, so none can be changed after signing.
+    ///      The signing domain binds the chain id, this contract and, through its salt, the partner.
+    ///      `agent` and `agentIdHash` are therefore signed statements, not proof that the agent took part.
+    ///      Limits: the contract keeps no registry of owners and does not check `quoteHash` or `amountIn` against a
+    ///      partner's records. It trusts the coordinator to submit only approvals from the right owner for a valid quote.
     function settleOutboundWithOwnerApproval(OwnerApprovalData calldata approval, bytes calldata signature)
         external nonReentrant whenNotPaused onlyCoordinator
     {

@@ -7,7 +7,7 @@ This directory drives two real iOS Simulator apps through the owner-approval flo
 - **MW3 Partner** (App A) requests a conversion and submits the owner's signature.
 - **MW3 Wallet** (App B) shows the exact quote and signs only after the owner approves.
 
-The apps switch through the `mw3-wallet` and `mw3-partner` URL schemes. A local demo server runs the reference partner server and settles on a local Anvil chain.
+The apps switch through the `mw3-wallet` and `mw3-partner` URL schemes. A local demo server runs the reference partner server and settles on a local Anvil chain. These scripts have no Maroo option; see [Run on Maroo testnet](../README.md#run-on-maroo-testnet).
 
 > Local testing only. There are no real funds, the wallet key is a demo key, and the "AI agent" is a scripted action rather than a live model. The UI test plays the owner by tapping the wallet's buttons.
 

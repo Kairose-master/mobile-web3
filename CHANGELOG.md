@@ -28,6 +28,12 @@ Current state of the 0.1.0 prototype. Nothing has been published to npm or deplo
 
 - Node.js 22.13 or later is now required, because the x402 store uses `node:sqlite` without a flag.
 
+- **Breaking:** `OkrwConversionPoolClient.toOkrwPoolSettler()` needs a `getOwnerApproval` option for outbound settlement.
+
+### Removed
+
+- **Breaking:** the unsigned `settle(bytes32,address,uint256)` function of `OkrwConversionPool`, and `OkrwConversionPoolClient.settle`. Outbound payments go only through `settleOutboundWithOwnerApproval`. The contract already deployed on Maroo testnet still has the old function.
+
 ### Fixed
 
 - Foundry can now download `solc` 0.8.24 on a fresh clone. Offline mode previously prevented this.

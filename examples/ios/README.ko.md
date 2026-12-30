@@ -4,7 +4,7 @@
 
 AI 에이전트는 전환을 요청할 수만 있고 승인은 소유자의 지갑에서만 할 수 있음을 네이티브 SwiftUI 앱 두 개로 보여 줍니다. 첫 번째 요청은 거절합니다. 두 번째 요청은 지갑에서 승인하고 서명해 로컬 Anvil 체인에서 정산합니다. 같은 서명을 다시 쓰면 `NonceAlreadyUsed`로 거부됩니다.
 
-> **로컬 데모 전용입니다.** iOS 시뮬레이터와 로컬 Anvil, 데모용 키로 실행하며 실제 자금은 오가지 않습니다. "AI 에이전트"는 LLM이 아니라 정해진 동작을 실행하는 버튼입니다.
+> **`pnpm demo:ios`는 로컬 전용입니다.** iOS 시뮬레이터와 로컬 Anvil, 데모용 키로 실행하며 실제 자금은 오가지 않고, 네트워크를 바꾸는 옵션도 없습니다. "AI 에이전트"는 LLM이 아니라 정해진 동작을 실행하는 버튼입니다. Maroo 테스트넷에서 정산하려면 LLM 에이전트 버전을 사용하세요. [Maroo 테스트넷에서 실행하기](#maroo-테스트넷에서-실행하기)를 참고하세요.
 
 ## 실행하기
 
@@ -66,6 +66,42 @@ pnpm demo:ios --manual --record out.mp4
 ### 종료할 때 정리하는 것
 
 성공하거나 실패하거나 Ctrl+C를 누르면 서버, Anvil, UI 테스트, 녹화를 종료하고 임시 빌드 디렉터리를 삭제합니다. 시뮬레이터는 이 명령이 부팅한 경우에만 종료하고, 이 명령이 만든 경우에만 삭제합니다. 이미 실행 중이던 시뮬레이터에서는 데모 앱만 닫고 설치된 상태로 둡니다. 의존성과 `dist/`, `contracts/out/` 빌드 결과는 저장소에 남으며 Git에서는 무시됩니다.
+
+## Maroo 테스트넷에서 실행하기
+
+`pnpm demo:ios`와 `server/run.ts`는 항상 Anvil을 시작합니다. Maroo에서는 [LLM 에이전트 데모](../llm-agent/README.md)를 사용합니다. 이 데모의 서버는 포트 8788에서 같은 `/demo` API를 제공하고, 채팅 앱이 MW3 Partner를 대신합니다.
+
+> **먼저 지갑 소스를 수정해야 합니다.** 이 저장소의 MW3 Wallet은 체인 `31337`에만 서명하며, Maroo 요청은 "This demo wallet signs only for local chain 31337."이라는 메시지와 함께 거부합니다. 이 검사는 [`AppB/Sources/Protocol.swift`](./AppB/Sources/Protocol.swift)의 `QuoteView.localChainId`에 있으며, 옵션이나 환경 변수로 바꿀 수 없습니다. Maroo에서 실행하려면 체인 `4100101`을 허용하도록 빌드한 지갑이 필요합니다. 검사를 없애지 말고 사용할 체인으로 고정하세요.
+
+추가로 필요한 것:
+
+- `qwen2.5:3b`를 받은 [Ollama](https://ollama.com) 또는 다른 OpenAI 호환 엔드포인트
+- `MAROO_COORDINATOR_ADDRESS`와 `MAROO_COORDINATOR_PRIVATE_KEY`가 있는 `~/.mobile-web3/maroo-testnet.env`(권한 `600`). 이 계정은 풀의 코디네이터여야 하고 가스로 쓸 tOKRW가 있어야 합니다.
+- 직접 배포한 풀을 쓰려면 `MAROO_CONVERSION_POOL_ADDRESS`. 없으면 `pnpm maroo:deploy`가 남긴 로컬 기록을 쓰고, 그것도 없으면 [기록된 배포](../../docs/deployments/maroo-testnet.md)를 사용합니다.
+
+포트 8788을 쓰는 다른 데모를 종료한 뒤 실행하세요.
+
+```bash
+ollama pull qwen2.5:3b
+pnpm install && pnpm build
+pnpm demo:llm-agent --network maroo
+```
+
+시뮬레이터를 부팅한 상태에서 두 번째 터미널에 입력합니다.
+
+```bash
+examples/llm-agent/ios/build.sh <SIMULATOR_UDID>
+examples/ios/AppB/build.sh <SIMULATOR_UDID>   # 위에서 설명한 지갑 수정 후
+```
+
+MW3 Wallet을 먼저 열어 주소를 등록한 다음 **MW3 AI Agent**를 여세요. 40포인트를 2 tOKRW로 바꾸는 것처럼 작은 금액을 요청하고 지갑에서 승인합니다. 승인할 때마다 실제 테스트넷 트랜잭션을 보내며, 풀의 `maxPerTx`와 가용 잔액이 적용됩니다.
+
+| 명령 | 기본 네트워크 | 다른 네트워크 |
+| --- | --- | --- |
+| `pnpm demo:ios` | 로컬 Anvil | 없음 |
+| `pnpm demo:llm-agent` | Maroo 테스트넷 | `--network anvil` 또는 `MW3_NETWORK=anvil` |
+
+메인테이너가 Maroo 테스트넷에서 iOS 앱 두 개 사이의 정산을 확인했습니다: [`0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), 블록 22394. [배포 기록](../../docs/deployments/maroo-testnet.md#ios-app-to-app-settlement)을 참고하세요.
 
 ## 문제 해결
 

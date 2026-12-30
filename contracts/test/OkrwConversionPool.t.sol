@@ -21,15 +21,22 @@ interface Vm {
 /// Malicious recipient/payer that tries to re-enter the pool when receiving native OKRW.
 contract Reenterer {
     OkrwConversionPool public pool;
-    uint8 public mode; // 1 = re-enter settle, 2 = re-enter refundInbound, 3 = re-enter withdraw
+    uint8 public mode; // 1 = re-enter settle, 2 = re-enter refundInbound
     bytes32 public id;
+    bytes public reentry; // calldata for mode 1
     constructor(OkrwConversionPool p) { pool = p; }
     function arm(uint8 m, bytes32 i) external { mode = m; id = i; }
-    function doSettle(bytes32 i, uint256 a) external { pool.settle(i, payable(address(this)), a); }
+    function setReentry(bytes calldata data) external { reentry = data; }
+    function doSettle(OkrwConversionPool.OwnerApprovalData calldata a, bytes calldata sig) external {
+        pool.settleOutboundWithOwnerApproval(a, sig);
+    }
     function doDeposit(bytes32 i) external payable { pool.depositInbound{value: msg.value}(i, payable(address(this))); }
     function doRefund(bytes32 i) external { pool.refundInbound(i); }
     receive() external payable {
-        if (mode == 1) pool.settle(keccak256("again"), payable(address(this)), 1);
+        if (mode == 1) {
+            (bool ok, ) = address(pool).call(reentry);
+            require(ok, "re-entry refused");
+        }
         else if (mode == 2) pool.refundInbound(id);
     }
 }
@@ -110,8 +117,7 @@ contract OkrwConversionPoolTest {
     // ---- outbound ----
     function testSettleAndStatus() public {
         uint256 before = alice.balance;
-        vm.prank(coord);
-        pool.settle(bytes32("c1"), alice, 700 * OKRW);
+        _settleTo(bytes32("c1"), alice, 700 * OKRW);
         require(alice.balance == before + 700 * OKRW, "recv");
         (bool s, address r, uint256 a) = pool.getOutboundStatus(bytes32("c1"));
         require(s && r == alice && a == 700 * OKRW, "status");
@@ -124,43 +130,40 @@ contract OkrwConversionPoolTest {
         pool.withdraw(bob, 4900 * OKRW); // 100 available
         vm.prank(alice);
         pool.depositInbound{value: 500 * OKRW}(bytes32("in"), alice);
-        vm.expectRevert(abi.encodeWithSelector(OkrwConversionPool.InsufficientLiquidity.selector, 100 * OKRW, 200 * OKRW));
-        vm.prank(coord);
-        pool.settle(bytes32("c"), bob, 200 * OKRW);
+        _settleToReverts(
+            bytes32("c"), bob, 200 * OKRW,
+            abi.encodeWithSelector(OkrwConversionPool.InsufficientLiquidity.selector, 100 * OKRW, 200 * OKRW)
+        );
     }
 
     function testDuplicateSettleReverts() public {
-        vm.prank(coord);
-        pool.settle(bytes32("c1"), alice, 100);
-        vm.expectRevert(abi.encodeWithSelector(OkrwConversionPool.DuplicateConversion.selector, bytes32("c1")));
-        vm.prank(coord);
-        pool.settle(bytes32("c1"), alice, 100);
+        _settleTo(bytes32("c1"), alice, 100);
+        // A fresh nonce and a valid signature, so only the conversion id can stop the second payment.
+        OkrwConversionPool.OwnerApprovalData memory a = _approvalTo(bytes32("c1"), alice, 100);
+        a.nonce = uint256(keccak256("unused nonce"));
+        bytes memory sig = _sign(OWNER_PK, a);
+        require(pool.verifyOwnerApproval(a, sig) && !pool.usedOwnerNonces(a.owner, a.nonce), "valid approval, unused nonce");
+        _settleReverts(a, sig, abi.encodeWithSelector(OkrwConversionPool.DuplicateConversion.selector, bytes32("c1")));
     }
 
     function testPerTxCap() public {
-        vm.expectRevert(abi.encodeWithSelector(OkrwConversionPool.ExceedsPerTxCap.selector, 1001 * OKRW, 1000 * OKRW));
-        vm.prank(coord);
-        pool.settle(bytes32("c2"), alice, 1001 * OKRW);
+        _settleToReverts(
+            bytes32("c2"), alice, 1001 * OKRW,
+            abi.encodeWithSelector(OkrwConversionPool.ExceedsPerTxCap.selector, 1001 * OKRW, 1000 * OKRW)
+        );
         vm.prank(issuer);
         pool.setMaxPerTx(2000 * OKRW);
-        vm.prank(coord);
-        pool.settle(bytes32("c2"), alice, 1001 * OKRW);
+        _settleTo(bytes32("c2"), alice, 1001 * OKRW);
     }
 
     function testSettleZeroChecks() public {
-        vm.expectRevert(OkrwConversionPool.ZeroAmount.selector);
-        vm.prank(coord);
-        pool.settle(bytes32("z"), alice, 0);
-        vm.expectRevert(OkrwConversionPool.ZeroAddress.selector);
-        vm.prank(coord);
-        pool.settle(bytes32("z"), payable(address(0)), 1);
+        _settleToReverts(bytes32("z"), alice, 0, _err(OkrwConversionPool.ZeroAmount.selector));
+        _settleToReverts(bytes32("z"), address(0), 1, _err(OkrwConversionPool.ZeroAddress.selector));
     }
 
     function testSettleRecipientRejects() public {
         Rejecter rj = new Rejecter();
-        vm.expectRevert(OkrwConversionPool.TransferFailed.selector);
-        vm.prank(coord);
-        pool.settle(bytes32("rj"), payable(address(rj)), 1);
+        _settleToReverts(bytes32("rj"), address(rj), 1, _err(OkrwConversionPool.TransferFailed.selector));
         (bool s, , ) = pool.getOutboundStatus(bytes32("rj"));
         require(!s, "rolled back");
     }
@@ -168,9 +171,10 @@ contract OkrwConversionPoolTest {
     function testInsufficientLiquidity() public {
         vm.prank(issuer);
         pool.setMaxPerTx(1_000_000 * OKRW);
-        vm.expectRevert(abi.encodeWithSelector(OkrwConversionPool.InsufficientLiquidity.selector, 5000 * OKRW, 6000 * OKRW));
-        vm.prank(coord);
-        pool.settle(bytes32("c5"), alice, 6000 * OKRW);
+        _settleToReverts(
+            bytes32("c5"), alice, 6000 * OKRW,
+            abi.encodeWithSelector(OkrwConversionPool.InsufficientLiquidity.selector, 5000 * OKRW, 6000 * OKRW)
+        );
     }
 
     // ---- inbound ----
@@ -239,9 +243,11 @@ contract OkrwConversionPoolTest {
 
     // ---- access control ----
     function testUnauthorizedCallers() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approvalTo(bytes32("u"), alice, 1);
+        bytes memory sig = _sign(OWNER_PK, a);
         vm.startPrank(alice);
         vm.expectRevert(OkrwConversionPool.NotCoordinator.selector);
-        pool.settle(bytes32("u"), alice, 1);
+        pool.settleOutboundWithOwnerApproval(a, sig);
         vm.expectRevert(OkrwConversionPool.NotCoordinator.selector);
         pool.releaseInbound(bytes32("u"));
         vm.expectRevert(OkrwConversionPool.NotCoordinator.selector);
@@ -258,11 +264,11 @@ contract OkrwConversionPoolTest {
     function testSetCoordinator() public {
         vm.prank(issuer);
         pool.setCoordinator(bob);
-        vm.expectRevert(OkrwConversionPool.NotCoordinator.selector);
-        vm.prank(coord);
-        pool.settle(bytes32("sc"), alice, 1);
+        OkrwConversionPool.OwnerApprovalData memory a = _approvalTo(bytes32("sc"), alice, 1);
+        bytes memory sig = _sign(OWNER_PK, a);
+        _settleReverts(a, sig, _err(OkrwConversionPool.NotCoordinator.selector)); // the old coordinator
         vm.prank(bob);
-        pool.settle(bytes32("sc"), alice, 1);
+        pool.settleOutboundWithOwnerApproval(a, sig);
         vm.expectRevert(OkrwConversionPool.ZeroAddress.selector);
         vm.prank(issuer);
         pool.setCoordinator(address(0));
@@ -271,16 +277,13 @@ contract OkrwConversionPoolTest {
     function testPause() public {
         vm.prank(issuer);
         pool.setPaused(true);
-        vm.expectRevert(OkrwConversionPool.Paused.selector);
-        vm.prank(coord);
-        pool.settle(bytes32("c4"), alice, 1);
+        _settleToReverts(bytes32("c4"), alice, 1, _err(OkrwConversionPool.Paused.selector));
         vm.expectRevert(OkrwConversionPool.Paused.selector);
         vm.prank(alice);
         pool.depositInbound{value: 1}(bytes32("p"), alice);
         vm.prank(issuer);
         pool.setPaused(false);
-        vm.prank(coord);
-        pool.settle(bytes32("c4"), alice, 1);
+        _settleTo(bytes32("c4"), alice, 1);
     }
 
     function testConstructorRejectsZero() public {
@@ -291,20 +294,6 @@ contract OkrwConversionPoolTest {
     }
 
     // ---- reentrancy ----
-    function testReentrancyOnSettle() public {
-        Reenterer r = new Reenterer(pool);
-        vm.prank(issuer);
-        pool.setCoordinator(address(r)); // worst case: attacker is the coordinator itself
-        r.arm(1, bytes32(0));
-        vm.expectRevert(OkrwConversionPool.TransferFailed.selector); // inner Reentrancy bubbles as failed call
-        r.doSettle(bytes32("re"), 10 * OKRW);
-        (bool s, , ) = pool.getOutboundStatus(bytes32("re"));
-        require(!s && pool.poolBalance() == 5000 * OKRW, "no state change");
-        r.arm(0, bytes32(0));
-        r.doSettle(bytes32("re"), 10 * OKRW);
-        require(address(r).balance == 10 * OKRW, "honest path");
-    }
-
     function testReentrancyOnRefund() public {
         Reenterer r = new Reenterer(pool);
         vm.prank(issuer);
@@ -357,6 +346,27 @@ contract OkrwConversionPoolTest {
     function _settle(OkrwConversionPool.OwnerApprovalData memory a, bytes memory sig) internal {
         vm.prank(coord);
         pool.settleOutboundWithOwnerApproval(a, sig);
+    }
+
+    /// An approval with its own nonce per conversion id.
+    function _approvalTo(bytes32 id, address recipient, uint256 amount)
+        internal view returns (OkrwConversionPool.OwnerApprovalData memory a)
+    {
+        a = _approval();
+        a.conversionId = id;
+        a.recipient = recipient;
+        a.amountOut = amount;
+        a.nonce = uint256(id);
+    }
+
+    function _settleTo(bytes32 id, address recipient, uint256 amount) internal {
+        OkrwConversionPool.OwnerApprovalData memory a = _approvalTo(id, recipient, amount);
+        _settle(a, _sign(OWNER_PK, a));
+    }
+
+    function _settleToReverts(bytes32 id, address recipient, uint256 amount, bytes memory err) internal {
+        OkrwConversionPool.OwnerApprovalData memory a = _approvalTo(id, recipient, amount);
+        _settleReverts(a, _sign(OWNER_PK, a), err);
     }
 
     /// Expects settlement to revert with `err` and leave no trace.
@@ -489,6 +499,18 @@ contract OkrwConversionPoolTest {
         a.recipient = alice;
         _settleReverts(a, sig, err);
         a.recipient = bob;
+        a.agent = alice;
+        _settleReverts(a, sig, err);
+        a.agent = address(0xA6E27);
+        a.agentIdHash = keccak256("agent-2");
+        _settleReverts(a, sig, err);
+        a.agentIdHash = keccak256("agent-1");
+        a.nonce += 1;
+        _settleReverts(a, sig, err);
+        a.nonce -= 1;
+        a.deadline += 1;
+        _settleReverts(a, sig, err);
+        a.deadline -= 1;
         _settle(a, sig); // the untampered approval is still usable
     }
 
@@ -545,6 +567,9 @@ contract OkrwConversionPoolTest {
         vm.expectRevert(OkrwConversionPool.NotCoordinator.selector);
         vm.prank(a.owner);
         pool.settleOutboundWithOwnerApproval(a, sig);
+        vm.expectRevert(OkrwConversionPool.NotCoordinator.selector); // being the named agent gives no authority
+        vm.prank(a.agent);
+        pool.settleOutboundWithOwnerApproval(a, sig);
     }
 
     function testOwnerApprovalPaused() public {
@@ -589,19 +614,6 @@ contract OkrwConversionPoolTest {
         );
     }
 
-    function testOwnerApprovalSharesConversionIdsWithSettle() public {
-        OkrwConversionPool.OwnerApprovalData memory a = _approval();
-        vm.prank(coord);
-        pool.settle(a.conversionId, bob, 1);
-        bytes memory err = abi.encodeWithSelector(OkrwConversionPool.DuplicateConversion.selector, a.conversionId);
-        _settleReverts(a, _sign(OWNER_PK, a), err);
-        a.conversionId = keccak256("conversion-2");
-        _settle(a, _sign(OWNER_PK, a));
-        vm.expectRevert(abi.encodeWithSelector(OkrwConversionPool.DuplicateConversion.selector, a.conversionId));
-        vm.prank(coord);
-        pool.settle(a.conversionId, bob, 1);
-    }
-
     function testOwnerApprovalTransferFailureKeepsNonce() public {
         OkrwConversionPool.OwnerApprovalData memory a = _approval();
         a.recipient = address(new Rejecter());
@@ -611,14 +623,45 @@ contract OkrwConversionPoolTest {
     function testOwnerApprovalReentrancy() public {
         Reenterer r = new Reenterer(pool);
         vm.prank(issuer);
-        pool.setCoordinator(address(r)); // recipient is also the coordinator, so only the lock can stop it
+        pool.setCoordinator(address(r)); // worst case: the recipient is also the coordinator
+        OkrwConversionPool.OwnerApprovalData memory a = _approvalTo(bytes32("outer"), address(r), 10 * OKRW);
+        OkrwConversionPool.OwnerApprovalData memory b = _approvalTo(bytes32("inner"), address(r), 5 * OKRW);
+        bytes memory sigA = _sign(OWNER_PK, a);
+        bytes memory sigB = _sign(OWNER_PK, b);
+        r.setReentry(abi.encodeCall(pool.settleOutboundWithOwnerApproval, (b, sigB)));
         r.arm(1, bytes32(0));
-        OkrwConversionPool.OwnerApprovalData memory a = _approval();
-        a.recipient = address(r);
-        bytes memory sig = _sign(OWNER_PK, a);
-        vm.expectRevert(OkrwConversionPool.TransferFailed.selector);
-        vm.prank(address(r));
-        pool.settleOutboundWithOwnerApproval(a, sig);
-        require(!pool.usedOwnerNonces(a.owner, a.nonce) && pool.poolBalance() == 5000 * OKRW, "rolled back");
+        vm.expectRevert(OkrwConversionPool.TransferFailed.selector); // the refused inner call fails the transfer
+        r.doSettle(a, sigA);
+        (bool s, , ) = pool.getOutboundStatus(a.conversionId);
+        require(!s && !pool.usedOwnerNonces(a.owner, a.nonce) && pool.poolBalance() == 5000 * OKRW, "rolled back");
+        // Both approvals settle one after the other, so only the lock stopped the nested call.
+        r.arm(0, bytes32(0));
+        r.doSettle(a, sigA);
+        r.doSettle(b, sigB);
+        require(address(r).balance == 15 * OKRW, "honest path");
+    }
+
+    // ---- removed unsigned path ----
+    function testLegacyUnsignedSettleSelectorDoesNotSettle() public {
+        bytes4 selector = bytes4(keccak256("settle(bytes32,address,uint256)"));
+        require(selector == 0xacd28cc5, "selector of the removed function");
+        bytes32 id = bytes32("legacy");
+        bytes memory data = abi.encodeWithSelector(selector, id, alice, 1 * OKRW);
+        vm.deal(coord, 1 * OKRW);
+        address[3] memory callers = [coord, issuer, address(alice)];
+        for (uint256 i = 0; i < callers.length; i++) {
+            for (uint256 value = 0; value < 2; value++) {
+                uint256 aliceBefore = alice.balance;
+                uint256 callerBefore = callers[i].balance;
+                vm.prank(callers[i]);
+                (bool ok, bytes memory ret) = address(pool).call{value: value}(data);
+                require(!ok && ret.length == 0, "no such function");
+                require(alice.balance == aliceBefore && callers[i].balance == callerBefore, "no payment");
+                require(pool.poolBalance() == 5000 * OKRW, "pool unchanged");
+            }
+        }
+        (bool s, , ) = pool.getOutboundStatus(id);
+        require(!s, "not settled");
+        _settleTo(id, alice, 1 * OKRW); // the same conversion settles once the owner signs it
     }
 }

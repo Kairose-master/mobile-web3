@@ -12,7 +12,7 @@ AI 에이전트는 앱 포인트와 원화 스테이블코인 간 전환을 요�
 
 **[▶ 한국어 내레이션 영상 보기](https://github.com/Kairose-master/mobile-web3/blob/main/docs/assets/demo-ios-ko.mp4)**
 
-<sub>iOS 시뮬레이터에서 네이티브 앱 두 개를 실행한 화면입니다. 소유자는 첫 요청을 거절하고, 두 번째 요청은 MW3 Wallet 안에서 만든 EIP-712 서명으로 승인합니다. 전환은 로컬 Anvil에서 정산되며, 같은 승인을 다시 쓰면 `NonceAlreadyUsed`로 거부됩니다. 에이전트는 LLM이 아니라 정해진 동작을 실행하는 스크립트이고, 데모용 키를 사용하며 실제 자금은 오가지 않습니다. [iOS 데모 실행하기](./examples/ios/)</sub>
+<sub>iOS 시뮬레이터에서 네이티브 앱 두 개를 실행한 화면입니다. 소유자는 첫 요청을 거절하고, 두 번째 요청은 MW3 Wallet 안에서 만든 EIP-712 서명으로 승인합니다. 전환은 로컬 Anvil에서 정산되며, 같은 승인을 다시 쓰면 `NonceAlreadyUsed`로 거부됩니다. 에이전트는 LLM이 아니라 정해진 동작을 실행하는 스크립트이고, 데모용 키를 사용하며 실제 자금은 오가지 않습니다. [iOS 데모 실행하기](./examples/ios/README.ko.md): `pnpm demo:ios`. 이 명령은 항상 로컬 Anvil을 사용하며, [LLM 에이전트 버전은 Maroo 테스트넷에서 정산할 수 있습니다](./examples/ios/README.ko.md#maroo-테스트넷에서-실행하기).</sub>
 
 https://github.com/user-attachments/assets/4f2047bf-513a-49bb-b66f-fce05da98f7c
 
@@ -59,7 +59,7 @@ pnpm conformance -- --self-test
 
 **현재 성숙도: 프로토타입이며 상용 환경에 쓸 수 없습니다**
 
-- **정산은 로컬 체인과 Maroo 테스트넷에서만 실행했습니다.** `OkrwConversionPool`은 [Maroo 테스트넷에 배포되어 소스 검증까지 마쳤으며](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), 그곳에서 E2E 실행과 레벨 1 적합성 검사를 통과했습니다. [배포 기록](./docs/deployments/maroo-testnet.md)을 참고하세요. 데모는 지금도 기본적으로 Anvil 또는 메모리 기반 Maroo 로컬 시뮬레이터를 사용합니다.
+- **정산은 로컬 체인과 Maroo 테스트넷에서만 실행했습니다.** `OkrwConversionPool`은 [Maroo 테스트넷에 배포되어 소스 검증까지 마쳤으며](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), 그곳에서 E2E 실행과 레벨 1 적합성 검사를 통과했습니다. [배포 기록](./docs/deployments/maroo-testnet.md)을 참고하세요. iOS 앱 두 개 사이의 정산도 이 테스트넷에서 메인테이너가 확인했습니다([트랜잭션](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d)). `pnpm demo:ios`는 항상 로컬 Anvil을 사용합니다. LLM 에이전트 iOS 앱용 서버인 `pnpm demo:llm-agent`는 `--network anvil`을 지정하지 않으면 Maroo 테스트넷을 사용합니다. [실행 방법과 지갑 조건](./examples/ios/README.ko.md#maroo-테스트넷에서-실행하기)을 참고하세요.
 - **기존 패키지는 v1 이전에 만들어졌습니다.** 기존 패키지는 Ed25519로 승인에 서명하지만 v1은 EIP-712 승인을 정의합니다. [패키지 대응 관계](./docs/architecture.ko.md#13-app2app-protocol-v1-대응-관계)를 참고하세요.
 - **x402 v2는 데모입니다.** 네이티브 결제 흐름은 소유자 승인과 별개이며 x402 명세 전체를 구현하지 않습니다.
 - **ERC-8004는 선택 사항입니다.** [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004)는 이더리움 표준 초안(draft)이며, 이 프로토콜은 여기에 의존하지 않습니다.
@@ -144,8 +144,8 @@ x402 결제는 소유자 승인을 거치지 **않습니다.** 클라이언트�
 | 환경 | 실행되는 것 |
 | :--- | :--- |
 | **로컬 시뮬레이션** | 파트너 앱, 잔액, 기본 제공 MCP 서버, CLI 데모. 모두 메모리에서 실행 |
-| **로컬 Anvil** | 온체인 풀 정산, 에스크로, x402 E2E, [iOS 데모](./examples/ios/). Anvil의 공개 개발용 키와 iOS 지갑에서 생성한 데모용 소유자 키 사용 |
-| **Maroo 테스트넷** | 2026-12-30에 배포하고 소스를 검증한 [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732). E2E 실행과 레벨 1 적합성 검사를 이 컨트랙트에서 정산([배포 기록](./docs/deployments/maroo-testnet.md)). 네이티브 잔액과 ERC-8004 레지스트리의 **읽기 전용** 조회는 같은 날 리셋 전에 실행 |
+| **로컬 Anvil** | 온체인 풀 정산, 에스크로, x402 E2E, 스크립트 방식의 [iOS 데모](./examples/ios/README.ko.md)(`pnpm demo:ios`). Anvil의 공개 개발용 키와 iOS 지갑에서 생성한 데모용 소유자 키 사용 |
+| **Maroo 테스트넷** | 2026-12-30에 배포하고 소스를 검증한 [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732). E2E 실행, 레벨 1 적합성 검사, 메인테이너가 확인한 iOS 앱 두 개 사이의 전환을 이 컨트랙트에서 정산([배포 기록](./docs/deployments/maroo-testnet.md)). 네이티브 잔액과 ERC-8004 레지스트리의 **읽기 전용** 조회는 같은 날 리셋 전에 실행 |
 | **화면 제어** | 데모는 모의 드라이버, 드라이버 테스트는 주입한 클라이언트 사용. **실제 기기에서는 미검증** |
 
 ### 한계
