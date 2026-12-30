@@ -24,7 +24,7 @@
 | `packages/app2app` | Value Interface, 가상 앱 2종, `ConversionCoordinator`(멱등성·조정), 서명 영수증 | — | 시뮬레이션 |
 | `packages/a2a` | Agent Card, `@a2a-js/sdk` JSON-RPC 서버·클라이언트, 서명 봉투, ReplayGuard, 한도 | `@a2a-js/sdk` | 로컬 HTTP |
 | `packages/web3-settlement` | Maroo 로컬 시뮬레이터, `MarooViemAdapter`, 풀 컨트랙트 클라이언트, x402(`x402.ts`: 헤더 코덱·ERC-7528 상수, `x402-native.ts`: `transaction-proof` 퍼실리테이터·미들웨어·클라이언트), 테스트넷 읽기 전용 검증 | `@maroo-chain/viem`, `viem`, `@x402/core` | 시뮬레이션 / Anvil / 테스트넷 읽기 전용 |
-| `contracts/` | `OkrwConversionPool.sol`(네이티브 OKRW 풀 + 입금 에스크로) | — (forge-std 미사용, 치트코드 인터페이스를 테스트 안에 정의) | Anvil |
+| `contracts/` | `OkrwConversionPool.sol`(네이티브 OKRW 풀 + 입금 에스크로) | — (forge-std 미사용, 치트코드 인터페이스를 테스트 안에 정의) | Anvil / Maroo 테스트넷 |
 | `packages/phone-control` | `MobileMcpDriver`(Fail-Closed 잠금 감지), `allowlist.ts`(`AllowlistedDeviceDriver`, 기본 거부 허용목록), `MockPhoneDriver`, OpenAI 호환 모델 백엔드, 가치 이동 차단 | `@mobilenext/mobile-mcp`, `@modelcontextprotocol/sdk` | 모의 / 실제 기기(선택) |
 | `packages/mcp-server` | MCP 서버(도구 7종 + 리소스 `mobile-web3://apps`), stdio CLI(`mobile-web3-mcp`), 로컬 시뮬레이션 런타임 | `@modelcontextprotocol/sdk`, `zod` | 시뮬레이션 (stdio) |
 | `packages/demo` | CLI 데모(`pnpm demo`), 웹 UI(`pnpm demo:ui`, 포트 3402) | `node:http` | 시뮬레이션 |
@@ -191,12 +191,12 @@ MCP 호스트 ──stdio──▶ createMobileWeb3McpServer
 ## 11. 실행 계층 요약
 
 - **Anvil(로컬 EVM)**: `OkrwConversionPool` 배포, `settle`, 에스크로 입금·해제·환불, 코디네이터 E2E(`packages/demo/src/__tests__/coordinator-anvil-e2e.test.ts`), x402 네이티브 E2E(`packages/web3-settlement/src/__tests__/x402-anvil-e2e.test.ts`)를 실제로 실행합니다(`contracts/out` 아티팩트 필요).
-- **Maroo 테스트넷(읽기 전용)**: 2026-12-30 리셋 전에 `eth_getBalance`, IAgent → ERC-8004 레지스트리 바이트코드를 확인했습니다. 현재 체인 ID는 `4100101`입니다. 배포와 정산은 아직 [대기 중](./deployments/maroo-testnet.md)입니다.
+- **Maroo 테스트넷**: 체인 ID `4100101`에 [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732)을 배포하고 소스를 검증했습니다. 소유자가 승인한 아웃바운드 정산, 재사용 거부, 레벨 1 적합성 검사를 실행했습니다([배포 기록](./deployments/maroo-testnet.md)). 에스크로, 인바운드 전환, x402는 이 테스트넷에서 실행하지 않았습니다. `eth_getBalance`와 IAgent → ERC-8004 레지스트리 바이트코드의 읽기 전용 확인은 2026-12-30 리셋 전에 실행했습니다.
 - **시뮬레이션**: 가상 앱, 인메모리 원장, Maroo 로컬 시뮬레이터, 모의 폰 드라이버, MCP 서버 로컬 런타임을 사용합니다.
 
 ## 12. 범위 밖 / 향후 과제
 
-- 리셋된 Maroo 테스트넷에 실제 배포하고 결과를 [배포 기록](./deployments/maroo-testnet.md)에 반영하는 작업
+- 외부 보안 감사와 메인넷 배포. 현재 배포는 Maroo 테스트넷에만 있으며, 테스트넷이 리셋되면 사라집니다.
 - 실제 파트너 앱 SDK 연동, 영속 저장소와 분산 락
 - x402 여러 호스트 공유 소비 저장소·`/supported`·요청 해시 계산, mobile-mcp 실기기 검증
 - 로컬 퍼스트 동기화와 사설망 신원(v2 로드맵)

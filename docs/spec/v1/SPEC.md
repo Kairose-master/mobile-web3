@@ -10,7 +10,7 @@
 
 This protocol lets an AI agent request a conversion between a partner app's points and OKRW, a KRW-denominated coin, while only the owner of the value can approve it.
 
-> **Maturity warning.** Settlement has been exercised only on local chains (Anvil) and an in-memory Maroo simulator. Use of the Maroo testnet is limited to read-only checks. The x402 payment binding is a demo. Neither the protocol nor its contracts have had an external audit. Do not use them with real funds.
+> **Maturity warning.** Settlement has been exercised only on local chains (Anvil), an in-memory Maroo simulator and [Maroo testnet](../../deployments/maroo-testnet.md). The x402 payment binding is a demo. Neither the protocol nor its contracts have had an external audit. Do not use them with real funds.
 
 ## Contents
 

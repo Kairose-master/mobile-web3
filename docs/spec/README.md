@@ -4,7 +4,7 @@ Specifications for the Mobile-Web3 App2App Protocol, which lets AI agents reques
 
 **Current version:** `mobile-web3-app2app/v1`, `protocolVersion` `1.0`
 
-> **Prototype, not production-ready.** Settlement has run only on local Anvil and an in-memory Maroo simulator. Maroo testnet use is limited to read-only checks. Nothing here has been externally audited. Do not use it with real funds.
+> **Prototype, not production-ready.** Settlement has run only on local Anvil, an in-memory Maroo simulator and [Maroo testnet](../deployments/maroo-testnet.md). Nothing here has been externally audited. Do not use it with real funds.
 
 ## Documents
 
@@ -61,7 +61,7 @@ See [section 14](./v1/SPEC.md#14-conformance) for the full matrix and what the s
 | :--- | :--- | :--- |
 | Protocol library | Schemas, EIP-712 signing and verification, mandate limits, webhook HMAC | Persistent storage, Ed25519 approvals, smart contract wallets |
 | Reference partner server | All v1 endpoints, in memory | Caller authentication by default, webhook retries, audit log, durable state |
-| `OkrwConversionPool` contract | Verifies outbound owner approvals on local Anvil | External audit, public deployment, on-chain mandates, owner-signed inbound |
+| `OkrwConversionPool` contract | Verifies outbound owner approvals on local Anvil and [Maroo testnet](../deployments/maroo-testnet.md) | External audit, mainnet deployment, on-chain mandates, owner-signed inbound |
 | MCP server and A2A agent | Owner-approved conversions with their own Ed25519 formats | v1 approval format and `MW3_*` errors |
 | x402 v2 payments | Local native-coin demo | Full x402 coverage, multi-host operation |
 | ERC-8004 metadata | Optional fields | Nothing planned as a requirement. The standard is a [draft](https://eips.ethereum.org/EIPS/eip-8004) |

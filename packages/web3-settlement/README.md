@@ -47,8 +47,8 @@ Use a `payTo` address that receives payments only through this method. Used paym
 ## What has been tested
 
 - The x402 flow and the pool contract run against Anvil, a local EVM.
-- Access to Maroo testnet has been read-only. Nothing is deployed there and no payment has been made there.
-- The testnet was reset on 2026-12-30. `MAROO_TESTNET` holds the new values (chain ID 4100101). Another reset can change them, so check the official Maroo documentation.
+- The pool contract is [deployed and source-verified on Maroo testnet](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732). The repository's testnet scripts settled owner-approved outbound conversions there; see the [deployment record](../../docs/deployments/maroo-testnet.md). The x402 flow has not run there.
+- The testnet was reset on 2026-12-30. `MAROO_TESTNET` holds the new values (chain ID 4100101). Another reset can change them and would erase the deployment, so check the official Maroo documentation.
 
 ## Limits
 

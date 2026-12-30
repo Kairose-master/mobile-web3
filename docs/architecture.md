@@ -307,7 +307,7 @@ This layer does not check that the approval matches the quote or is unused. The 
 | Environment | Coverage |
 | :--- | :--- |
 | Anvil (local EVM) | Pool settlement, escrow release and refund, coordinator conversions, and x402 from the 402 response to the paid response |
-| Maroo testnet | Read-only checks of balance and ERC-8004 registry code, run before the 2026-12-30 reset. The chain ID is now `4100101`. Deployment and settlement are [pending](./deployments/maroo-testnet.md) |
+| Maroo testnet | [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732) deployed and source-verified on chain ID `4100101`. Owner-approved outbound settlement, replay refusal and level 1 conformance ran there; see the [deployment record](./deployments/maroo-testnet.md). Escrow, inbound conversions and x402 have not run there. Read-only checks of balance and ERC-8004 registry code ran before the 2026-12-30 reset |
 | In memory | Partner apps, ledgers, the MCP runtime and the mock phone |
 
 The Anvil tests are skipped if `anvil` or the compiled contract artifacts are missing.
@@ -320,7 +320,7 @@ The Anvil tests are skipped if `anvil` or the compiled contract artifacts are mi
 - **State is in memory.** Approvals, spending totals, idempotency records and pending conversions are lost on restart. Only the x402 store is durable, and only on one host. Production needs shared storage and distributed locking.
 - **The owner's key is not separated by default.** `ApprovalAuthority` holds both halves of its key pair. A deployment needs an evaluator that has only the public key.
 - **On-chain reconciliation is incomplete.** See [section 4](#4-okrw-settlement).
-- **Nothing is deployed to Maroo yet.** The testnet deployment is pending; see the [deployment record](./deployments/maroo-testnet.md).
+- **Maroo testnet only.** The contract is unaudited and is not deployed to any mainnet. A future testnet reset would erase the deployment; see the [deployment record](./deployments/maroo-testnet.md).
 - **Regulatory review is required.** Korean rules on game-currency exchange, electronic financial transactions and virtual-asset user protection may apply.
 
 ---
