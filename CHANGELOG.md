@@ -1,0 +1,33 @@
+# Changelog
+
+This file records notable changes to the project. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project intends to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+Current state of the 0.1.0 prototype. Nothing has been published to npm or deployed to a public network.
+
+### Added
+
+- App2App conversions in both directions between in-app points and native OKRW, with fictional partner apps and in-memory ledgers.
+- One-time, Ed25519-signed owner approvals bound to the exact quote, with per-transaction and rolling-window limits. Agents cannot approve their own requests.
+- Deterministic information-flow control (IFC) policy that blocks or masks sensitive data before it reaches a model.
+- Conversion coordinator with idempotency and reconciliation of unknown outcomes.
+- Separate bonus balance that cannot be converted out, to prevent round-trip arbitrage.
+- A2A server and client with signed messages and replay protection.
+- MCP server for listing apps, checking balances, getting quotes, and requesting conversions.
+- x402 v2 `exact` native payments using `transaction-proof`, with a durable SQLite store that prevents proof reuse on a single host. The README lists the parts of the spec that are not implemented.
+- `OkrwConversionPool` Solidity contract with outbound settlement and inbound escrow, tested with Foundry and a local Anvil chain.
+- Phone control with a default-deny allowlist and lock-screen detection that fails closed.
+- CLI demo and a web demo in Korean and English.
+- GitHub Actions CI, contribution and security guides, and issue and pull request templates.
+- npm package metadata and the `typecheck`, `demo:sim`, and `demo:x402-anvil` scripts.
+
+### Changed
+
+- Node.js 22.13 or later is now required, because the x402 store uses `node:sqlite` without a flag.
+
+### Fixed
+
+- Foundry can now download `solc` 0.8.24 on a fresh clone. Offline mode previously prevented this.
+
+[Unreleased]: https://github.com/Kairose-master/mobile-web3/commits/main

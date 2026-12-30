@@ -1,7 +1,35 @@
 {
   "name": "@mobile-web3/web3-settlement",
   "version": "0.1.0",
+  "description": "Native OKRW settlement adapters and x402 v2 transaction-proof payments for EVM chains, built on viem",
+  "keywords": [
+    "mobile-web3",
+    "x402",
+    "stablecoin",
+    "krw",
+    "okrw",
+    "evm",
+    "viem",
+    "settlement",
+    "payments"
+  ],
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kairose-master/mobile-web3.git",
+    "directory": "packages/web3-settlement"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

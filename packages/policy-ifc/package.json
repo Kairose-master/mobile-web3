@@ -1,7 +1,33 @@
 {
   "name": "@mobile-web3/policy-ifc",
   "version": "0.1.0",
+  "description": "Deterministic information-flow control and one-time Ed25519 owner approvals for AI agent actions",
+  "keywords": [
+    "mobile-web3",
+    "information-flow-control",
+    "ifc",
+    "policy-engine",
+    "ai-agents",
+    "ai-safety",
+    "ed25519"
+  ],
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kairose-master/mobile-web3.git",
+    "directory": "packages/policy-ifc"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

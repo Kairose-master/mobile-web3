@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest a new capability or an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: Describe the behavior or API you would like.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: security
+    attributes:
+      label: Security impact
+      description: Agents may only request conversions. Only the owner can approve them.
+      options:
+        - label: This changes owner approval, spending limits, or information-flow policy.
+        - label: This changes settlement, x402, or the Solidity contract.

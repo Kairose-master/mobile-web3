@@ -1,7 +1,32 @@
 {
   "name": "@mobile-web3/a2a",
   "version": "0.1.0",
+  "description": "Agent-to-agent (A2A) server and client for conversion requests, with signed messages, replay protection, and spending limits",
+  "keywords": [
+    "mobile-web3",
+    "a2a",
+    "agent2agent",
+    "ai-agents",
+    "json-rpc",
+    "ed25519"
+  ],
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kairose-master/mobile-web3.git",
+    "directory": "packages/a2a"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

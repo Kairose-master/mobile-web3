@@ -4,5 +4,4 @@ test = "test"
 out = "out"
 libs = []
 solc_version = "0.8.24"
-offline = true
 remappings = ["@maroo-chain/contracts/=../node_modules/@maroo-chain/contracts/"]

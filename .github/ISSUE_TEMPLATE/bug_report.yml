@@ -1,0 +1,74 @@
+name: Bug report
+description: Report something that does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security vulnerabilities here. Use [private reporting](https://github.com/Kairose-master/mobile-web3/security/advisories/new) instead.
+        Remove private keys, approval tokens, and personal data from everything you paste.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - a2a
+        - app2app
+        - demo
+        - mcp-server
+        - phone-control
+        - policy-ifc
+        - shared
+        - web3-settlement
+        - contracts
+        - docs or CI
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Include the full error message.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. pnpm install --frozen-lockfile
+        2. pnpm build
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit or version
+      description: Output of `git rev-parse --short HEAD`
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      value: |
+        - OS:
+        - Node (`node -v`):
+        - pnpm (`pnpm -v`):
+        - Foundry (`forge --version`), if relevant:
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: This is not a security vulnerability, and I removed all secrets.
+          required: true

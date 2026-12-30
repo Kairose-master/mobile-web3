@@ -1,7 +1,32 @@
 {
   "name": "@mobile-web3/phone-control",
   "version": "0.1.0",
+  "description": "Phone control for AI agents with a default-deny allowlist and fail-closed lock-screen detection",
+  "keywords": [
+    "mobile-web3",
+    "phone-control",
+    "mobile-automation",
+    "mobile-mcp",
+    "ai-agents",
+    "allowlist"
+  ],
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kairose-master/mobile-web3.git",
+    "directory": "packages/phone-control"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

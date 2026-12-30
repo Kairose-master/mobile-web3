@@ -1,7 +1,31 @@
 {
   "name": "@mobile-web3/shared",
   "version": "0.1.0",
+  "description": "Shared types, canonical JSON, and hashing utilities for the mobile-web3 packages",
+  "keywords": [
+    "mobile-web3",
+    "app2app",
+    "types",
+    "canonical-json",
+    "sha256"
+  ],
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kairose-master/mobile-web3.git",
+    "directory": "packages/shared"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

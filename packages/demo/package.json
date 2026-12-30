@@ -1,7 +1,29 @@
 {
   "name": "@mobile-web3/demo",
   "version": "0.1.0",
+  "private": true,
+  "description": "Simulated CLI and web demos of owner-approved App2App conversions and x402 payments",
+  "keywords": [
+    "mobile-web3",
+    "app2app",
+    "ai-agents",
+    "x402",
+    "demo"
+  ],
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kairose-master/mobile-web3.git",
+    "directory": "packages/demo"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.json",

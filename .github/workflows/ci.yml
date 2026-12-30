@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: "22.14"
+  # lockfileVersion 9.0. pnpm 11 rejects a fresh install here because it ignores
+  # onlyBuiltDependencies in pnpm-workspace.yaml (ERR_PNPM_IGNORED_BUILDS).
+  PNPM_VERSION: "10"
+
+jobs:
+  # Deliberately has no Foundry: the TypeScript path must work without it.
+  typescript:
+    name: TypeScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Also emits dist/, which the tests and the demo import.
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm demo
+
+  contracts-and-anvil-e2e:
+    name: Contracts and Anvil E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test:contracts
+      # Some E2E suites skip silently when either of these is missing.
+      - name: Check Anvil E2E prerequisites
+        run: |
+          anvil --version
+          test -f contracts/out/OkrwConversionPool.sol/OkrwConversionPool.json
+      - name: Settlement tests (including Anvil E2E)
+        run: pnpm --filter @mobile-web3/web3-settlement test
+        env:
+          REQUIRE_ANVIL_E2E: "1"
+      - name: Demo tests (including Anvil E2E)
+        run: pnpm --filter @mobile-web3/demo test
+        env:
+          REQUIRE_ANVIL_E2E: "1"
