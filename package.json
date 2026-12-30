@@ -5,19 +5,20 @@
   "type": "module",
   "scripts": {
     "build": "pnpm -r build",
-    "test": "pnpm -r test",
+    "test": "pnpm -r test && vitest run examples/llm-agent/agent.test.ts",
     "demo": "pnpm --filter @mobile-web3/demo demo",
     "test:contracts": "cd contracts && forge test -vv",
     "demo:ios": "bash examples/ios/demo.sh",
     "demo:ui": "pnpm --filter @mobile-web3/demo demo:ui",
-    "typecheck": "pnpm -r build && tsc -p scripts/maroo-testnet/tsconfig.json",
+    "typecheck": "pnpm -r build && tsc -p scripts/maroo-testnet/tsconfig.json && tsc -p examples/llm-agent/tsconfig.json",
     "demo:sim": "pnpm build && pnpm --filter @mobile-web3/demo demo",
     "demo:x402-anvil": "pnpm --filter @mobile-web3/demo demo:x402-anvil",
     "conformance": "pnpm --filter @mobile-web3/conformance conformance",
     "partner-server": "tsx examples/partner-server/cli.ts",
     "maroo:deploy": "tsx scripts/maroo-testnet/deploy.ts",
     "maroo:e2e": "tsx scripts/maroo-testnet/e2e.ts",
-    "maroo:partner": "tsx scripts/maroo-testnet/partner-testnet.ts"
+    "maroo:partner": "tsx scripts/maroo-testnet/partner-testnet.ts",
+    "demo:llm-agent": "tsx examples/llm-agent/run.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
