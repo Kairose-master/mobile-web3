@@ -1,0 +1,3 @@
+.build/
+.meshkit-src/
+.swiftpm/

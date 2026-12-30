@@ -29,6 +29,13 @@ import mesh_ids as ids
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OWNER_SIGNER = ["node", "--import", "tsx", "examples/meshkit/owner_sign.ts"]
+MAROO_EXPLORER_TX = "https://explorer-testnet.maroo.io/tx/"
+SETTLEMENT_TIMEOUT_SECONDS = 180
+POLL_SECONDS = 2
+# Same set as PENDING_STATES in partner_mesh_server.py. Any other state is final.
+PENDING_STATES = {
+    "QUOTED", "REQUESTED", "AWAITING_OWNER_APPROVAL", "APPROVED", "HELD", "ESCROWED", "SETTLING", "REVERSAL_PENDING",
+}
 
 
 def public_key_base64(seed: bytes) -> str:
@@ -44,15 +51,23 @@ class MeshRejected(Exception):
 
 
 class MeshCaller:
-    def __init__(self, mesh_url: str, receipt_public_key: str, seed: bytes):
+    def __init__(
+        self,
+        mesh_url: str,
+        receipt_public_key: str,
+        seed: bytes,
+        app_id: str = ids.CALLER_APP_ID,
+        bundle_id: str = ids.CALLER_BUNDLE_ID,
+        key_id: str = ids.CALLER_KEY_ID,
+    ):
         url = urlsplit(mesh_url)
         self._host, self._port = url.hostname, url.port
         self._key = ed25519.private_key_from_seed(seed)
         self._identity = MeshIdentity(
-            app_id=ids.CALLER_APP_ID,
+            app_id=app_id,
             install_id=f"install-{uuid4().hex}",
-            bundle_id=ids.CALLER_BUNDLE_ID,
-            public_key_id=ids.CALLER_KEY_ID,
+            bundle_id=bundle_id,
+            public_key_id=key_id,
         )
         self._receipt_trust = MeshReceiptTrust(
             target_app_id=ids.TARGET_APP_ID,
@@ -154,7 +169,29 @@ def expect_refusal(receipt: MeshReceipt, code: str) -> None:
     print(f"   refused by the partner: {actual} ({receipt.result['error_detail']})")
 
 
-def run_flow(caller: MeshCaller) -> None:
+def wait_for_settlement(caller: MeshCaller, conversion_id: str, timeout: float = SETTLEMENT_TIMEOUT_SECONDS) -> MeshReceipt:
+    """Polls with signed calls until the partner's verified receipt says SETTLED and names a transaction."""
+    deadline = time.monotonic() + timeout
+    last = None
+    while True:
+        receipt = caller.call(ids.STATUS, {"conversion_id": conversion_id})
+        # "unknown" means that this lookup failed, not the conversion, so try again.
+        if receipt.status != "unknown":
+            expect(receipt.status == "completed", f"status lookup failed: {receipt.status} {receipt.result}")
+            expect(receipt.result.get("partner_receipt_verified") == "true", "the partner receipt was not verified")
+        state = receipt.result.get("state", receipt.result.get("error_code"))
+        if state != last:
+            print(f"   {state}")
+            last = state
+        if receipt.status == "completed" and state not in PENDING_STATES:
+            expect(state == "SETTLED", f"the conversion ended in {state}")
+            expect(bool(receipt.result.get("tx_hash")), "the partner reports SETTLED without a transaction hash")
+            return receipt
+        expect(time.monotonic() < deadline, f"not settled after {timeout:g} seconds; last answer: {state}")
+        time.sleep(POLL_SECONDS)
+
+
+def run_flow(caller: MeshCaller, maroo: bool = False) -> None:
     print("0. Discover the adapter's tools")
     tools = caller.list_tools()
     expect(set(tools) == {ids.QUOTE, ids.CONVERT, ids.STATUS}, f"unexpected tools: {tools}")
@@ -175,16 +212,23 @@ def run_flow(caller: MeshCaller) -> None:
     expect("approval" in receipt.result["error_detail"], "refusal is not about the missing approval")
 
     print("c. Ask the owner's wallet to approve, then submit again")
-    approved = ask_owner(quote_json)
+    approved = ask_owner(quote_json, *(["--maroo"] if maroo else []))
     settled_request = caller.sign(ids.CONVERT, convert_payload(approved))
     receipt = caller.send(settled_request)
+    if maroo:
+        expect(receipt.status in ("pending", "completed"), f"conversion failed: {receipt.status} {receipt.result}")
+        print(f"   accepted as {receipt.result['state']}; polling {ids.STATUS}")
+        receipt = wait_for_settlement(caller, receipt.result["conversion_id"])
     expect(receipt.status == "completed", f"conversion did not complete: {receipt.status} {receipt.result}")
     expect(receipt.result["state"] == "SETTLED", f"unexpected state {receipt.result['state']}")
     conversion_id = receipt.result["conversion_id"]
     print(f"   verified receipt {receipt.receipt_id}: {receipt.status}")
     print(f"   conversion {conversion_id}: {receipt.result['state']}")
     print(f"   partner receipt {receipt.result['receipt_id']}")
-    print(f"   transaction: {receipt.result.get('tx_hash', 'none (the reference partner simulates settlement)')}")
+    tx_hash = receipt.result.get("tx_hash")
+    print(f"   transaction: {tx_hash or 'none (the reference partner simulates settlement)'}")
+    if maroo:
+        print(f"   explorer: {MAROO_EXPLORER_TX}{tx_hash}")
 
     print("d. Replay the same MeshKit request")
     expect_mesh_rejection("replay_detected", lambda: caller.send(settled_request))
@@ -202,11 +246,25 @@ def run_flow(caller: MeshCaller) -> None:
     expect(receipt.status == "completed" and receipt.result["state"] == "SETTLED", f"unexpected: {receipt.result}")
     print(f"   {receipt.result['state']}")
 
+    if maroo:
+        print("h. Submit the settled conversion again with the same idempotency key")
+        retry = caller.call(ids.CONVERT, settled_request.payload)
+        expect(retry.status in ("pending", "completed"), f"unexpected: {retry.status} {retry.result}")
+        expect(retry.result["receipt_id"] == receipt.result["receipt_id"], "the retry created another conversion")
+        print(f"   original response again: receipt {retry.result['receipt_id']}, state {retry.result['state']}")
+        # Long enough for a second settlement to show up, if the partner had started one.
+        time.sleep(3 * POLL_SECONDS)
+        after = caller.call(ids.STATUS, {"conversion_id": conversion_id})
+        same = after.status == "completed" and after.result["partner_receipt_json"] == receipt.result["partner_receipt_json"]
+        expect(same and after.result["tx_hash"] == tx_hash, "the settlement changed after the retry")
+        print(f"   still {after.result['state']} with the same transaction")
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="MeshKit caller demo for mobile-web3")
     parser.add_argument("--print-public-key", action="store_true", help="print the agent's public key and exit")
     parser.add_argument("--mesh-url", default="http://127.0.0.1:8790")
+    parser.add_argument("--maroo", action="store_true", help="the partner settles on the Maroo testnet")
     parser.add_argument("--receipt-public-key", help="the adapter's receipt public key (base64)")
     args = parser.parse_args()
 
@@ -219,7 +277,7 @@ def main() -> int:
     if not args.receipt_public_key:
         parser.error("--receipt-public-key is required")
     try:
-        run_flow(MeshCaller(args.mesh_url, args.receipt_public_key, seed))
+        run_flow(MeshCaller(args.mesh_url, args.receipt_public_key, seed), args.maroo)
     except Exception as error:
         print(f"FAILED: {type(error).__name__}: {error}", file=sys.stderr)
         return 1

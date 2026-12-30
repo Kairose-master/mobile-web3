@@ -37,6 +37,7 @@ Development-only tooling (not redistributed): `typescript` (Apache-2.0), `tsx` (
 | Component | Package | Version | License | Used by | Role |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | MeshKit Python SDK | `meshkit` ([Q00/meshkit](https://github.com/Q00/meshkit), `meshkit-py/`) | 0.1.0, commit `44a364c03c5651d260c5b11fc06ce5747d8ac252` | MIT | `examples/meshkit` | Signed app-to-app MCP requests, replay checks and target-signed receipts |
+| MeshKit Swift SDK | `MeshKit` ([Q00/meshkit](https://github.com/Q00/meshkit), `meshkit-ios/`) | commit `44a364c03c5651d260c5b11fc06ce5747d8ac252` | MIT | `examples/meshkit/ios` | Signs MeshKit requests and verifies adapter receipts in Swift |
 | cryptography | `cryptography` ([pyca/cryptography](https://github.com/pyca/cryptography)) | `>=42`, required by MeshKit | Apache-2.0 OR BSD-3-Clause | MeshKit | Ed25519 |
 
 MeshKit is Copyright (c) 2026 MeshKit contributors and was created by 이재규 교수 (Q00). Its full license text is in the [upstream `LICENSE`](https://github.com/Q00/meshkit/blob/44a364c03c5651d260c5b11fc06ce5747d8ac252/LICENSE). Anyone who redistributes MeshKit must include that copyright and permission notice.

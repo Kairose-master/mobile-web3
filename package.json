@@ -20,6 +20,7 @@
     "maroo:partner": "tsx scripts/maroo-testnet/partner-testnet.ts",
     "demo:llm-agent": "tsx examples/llm-agent/run.ts",
     "demo:meshkit": "bash examples/meshkit/run.sh",
+    "demo:meshkit:maroo": "bash examples/meshkit/run.sh --maroo",
     "test:meshkit": "pnpm build && bash examples/meshkit/setup.sh && examples/meshkit/.venv/bin/python examples/meshkit/test_meshkit_adapter.py -v"
   },
   "devDependencies": {

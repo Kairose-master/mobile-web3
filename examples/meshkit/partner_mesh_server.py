@@ -8,6 +8,9 @@ if the partner server accepts the owner's EIP-712 approval inside the
 ConversionRequest. This adapter forwards that request and reports the partner's
 decision; it has no way to approve anything itself.
 
+It does restrict which users each calling app may ask about, and it reports a
+partner receipt only after verifying the partner's signature on it.
+
 Run with the venv from setup.sh. See README.md.
 """
 
@@ -18,11 +21,16 @@ import json
 import os
 import re
 import secrets
+import sqlite3
+import subprocess
 import sys
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Callable
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -39,6 +47,12 @@ from meshkit.trust import (
 )
 
 import mesh_ids as ids
+
+HERE = Path(__file__).resolve().parent
+REPO_ROOT = HERE.parents[1]
+DEFAULT_NONCE_DB = HERE / ".state" / "nonces.sqlite3"
+RECEIPT_VERIFIER = ["node", "--import", "tsx", "examples/meshkit/verify_receipt.ts"]
+RECEIPT_VERIFIER_TIMEOUT_SECONDS = 20
 
 MAX_MESH_BODY_BYTES = 256 * 1024
 MAX_PARTNER_BODY_BYTES = 1024 * 1024
@@ -108,7 +122,7 @@ TOOLS = {
 # the partner's check of the owner's EIP-712 signature.
 #
 # registry_signature_verified must be True for MeshKit to accept any call. This example
-# has no signed registry: the operator pins the caller's public key at startup instead,
+# has no signed registry: the operator pins each caller's public key at startup instead,
 # and the server refuses to start without one.
 INVOCATION_POLICIES = {
     capability: MeshInvocationPolicy(
@@ -124,18 +138,70 @@ INVOCATION_POLICIES = {
     )
 }
 
-TARGET_POLICIES = {
-    capability: MeshTargetPolicy(
-        allowed_caller_app_id=ids.CALLER_APP_ID,
-        target_bundle_id=ids.TARGET_BUNDLE_ID,
-        capability_id=capability,
+
+@dataclass(frozen=True)
+class TrustedCaller:
+    trust: MeshSenderTrust
+    users: frozenset[str] | None  # None allows every user (--caller-public-key only).
+
+    def may_access(self, user_id: object) -> bool:
+        return self.users is None or (isinstance(user_id, str) and user_id in self.users)
+
+
+def trusted_caller(
+    public_key: str,
+    users: frozenset[str] | None = None,
+    app_id: str = ids.CALLER_APP_ID,
+    bundle_id: str = ids.CALLER_BUNDLE_ID,
+    key_id: str = ids.CALLER_KEY_ID,
+) -> TrustedCaller:
+    """With only a public key, this is the single-caller mode of --caller-public-key."""
+    trust = MeshSenderTrust(
+        caller_app_id=app_id,
+        caller_bundle_id=bundle_id,
+        request_signing_algorithm="Ed25519",
+        request_signing_key_id=key_id,
+        public_key_base64=public_key,
     )
-    for capability in TOOLS
-}
+    return TrustedCaller(trust, users)
 
 
-class NonceStore:
-    """Atomic nonce reservation, in memory.
+def load_callers(path: str) -> list[TrustedCaller]:
+    """Reads a --callers file. Raises ValueError on anything unexpected."""
+    try:
+        entries = json.loads(Path(path).read_text("utf-8"))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"cannot read --callers file: {error}") from error
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("--callers file must contain a non-empty JSON array")
+    names = ("app_id", "bundle_id", "key_id", "public_key_base64")
+    callers, identities, keys = [], set(), set()
+    for index, entry in enumerate(entries):
+        where = f"--callers entry {index}"
+        if not isinstance(entry, dict) or set(entry) != {*names, "users"}:
+            raise ValueError(f"{where} must have exactly these fields: {', '.join(names)}, users")
+        if not all(isinstance(entry[name], str) and entry[name].strip() for name in names):
+            raise ValueError(f"{where}: {', '.join(names)} must be non-empty strings")
+        users = entry["users"]
+        if not isinstance(users, list) or not users or not all(isinstance(user, str) and user for user in users):
+            raise ValueError(f"{where}: users must be a non-empty array of user IDs")
+        identity = (entry["app_id"], entry["key_id"])
+        key = _key_bytes(entry["public_key_base64"], f"{where}: public_key_base64")
+        # Two apps with one key could sign in each other's name.
+        if identity in identities or key in keys:
+            raise ValueError(f"{where} repeats an app_id and key_id pair or a public key")
+        identities.add(identity)
+        keys.add(key)
+        callers.append(
+            trusted_caller(
+                entry["public_key_base64"], frozenset(users), entry["app_id"], entry["bundle_id"], entry["key_id"]
+            )
+        )
+    return callers
+
+
+class StateStore:
+    """Used nonces, and which user each conversion was submitted for, in SQLite.
 
     A request can be dated up to max-age in the future and stays fresh for max-age
     after that, so a nonce is kept for longer than both windows together.
@@ -143,23 +209,50 @@ class NonceStore:
 
     _KEEP_SECONDS = 2 * DEFAULT_MAX_AGE_SECONDS + 60
 
-    def __init__(self):
+    def __init__(self, path: str | Path):
+        path = Path(path)
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
         self._lock = threading.Lock()
-        self._reserved: dict[str, float] = {}
+        self._db = sqlite3.connect(path, timeout=10, check_same_thread=False)
+        with self._db:
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS nonces (app_id TEXT NOT NULL, key_id TEXT NOT NULL, nonce TEXT NOT NULL,"
+                " reserved_at REAL NOT NULL, UNIQUE (app_id, key_id, nonce))"
+            )
+            self._db.execute("CREATE INDEX IF NOT EXISTS nonces_reserved_at ON nonces (reserved_at)")
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS conversions (conversion_id TEXT NOT NULL, user_id TEXT NOT NULL,"
+                " quote_hash TEXT NOT NULL, UNIQUE (conversion_id, user_id, quote_hash))"
+            )
 
-    def reserve(self, nonce: str) -> bool:
-        now = time.monotonic()
+    def reserve_nonce(self, app_id: str, key_id: str, nonce: str) -> bool:
+        """True exactly once per nonce, also across threads, processes and restarts."""
+        now = time.time()  # Wall clock, because entries outlive the process.
+        with self._lock, self._db:
+            self._db.execute("DELETE FROM nonces WHERE reserved_at < ?", (now - self._KEEP_SECONDS,))
+            inserted = self._db.execute(
+                "INSERT INTO nonces VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", (app_id, key_id, nonce, now)
+            )
+            return inserted.rowcount == 1
+
+    def record_conversion(self, conversion_id: str, user_id: str, quote_hash: str) -> None:
+        with self._lock, self._db:
+            self._db.execute(
+                "INSERT INTO conversions VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+                (conversion_id.lower(), user_id, quote_hash.lower()),
+            )
+
+    def conversions(self, conversion_id: str) -> list[tuple[str, str]]:
+        """(user ID, quote hash) of each recorded submission of this conversion."""
         with self._lock:
-            # Insertion order is time order, so expired entries are at the front.
-            while self._reserved:
-                oldest = next(iter(self._reserved))
-                if now - self._reserved[oldest] <= self._KEEP_SECONDS:
-                    break
-                del self._reserved[oldest]
-            if nonce in self._reserved:
-                return False
-            self._reserved[nonce] = now
-            return True
+            return self._db.execute(
+                "SELECT user_id, quote_hash FROM conversions WHERE conversion_id = ?", (conversion_id.lower(),)
+            ).fetchall()
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
 
 
 class PartnerUnavailable(Exception):
@@ -200,6 +293,29 @@ class PartnerClient:
         return response.status, parsed
 
 
+def verify_partner_receipt(receipt: dict, manifest: dict) -> bool:
+    """Checks the partner's Ed25519 signature with the TypeScript reference implementation."""
+    try:
+        result = subprocess.run(
+            RECEIPT_VERIFIER,
+            input=json.dumps({"receipt": receipt, "manifest": manifest}),
+            stdout=subprocess.PIPE,
+            text=True,
+            cwd=REPO_ROOT,
+            timeout=RECEIPT_VERIFIER_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise PartnerUnavailable("the partner receipt could not be verified") from error
+    verdict = result.stdout.strip()
+    if result.returncode != 0 or verdict not in ("valid", "invalid"):
+        raise PartnerUnavailable("the partner receipt could not be verified")
+    return verdict == "valid"
+
+
+class PartnerReceiptInvalid(Exception):
+    """The partner's receipt is not signed by a key in its manifest."""
+
+
 # (MeshKit receipt status, receipt result). Only "completed" means success.
 Outcome = tuple[str, dict[str, str]]
 
@@ -208,8 +324,16 @@ def _invalid(detail: str) -> Outcome:
     return "refused", {"error_code": "ADAPTER_INVALID_PAYLOAD", "error_detail": detail}
 
 
-def _unknown(detail: str) -> Outcome:
-    return "unknown", {"error_code": "ADAPTER_OUTCOME_UNKNOWN", "error_detail": detail}
+def _forbidden() -> Outcome:
+    # Always the same text, so that it does not reveal whether a user or conversion exists.
+    return "refused", {
+        "error_code": "ADAPTER_FORBIDDEN",
+        "error_detail": "this caller may not access the requested user or conversion",
+    }
+
+
+def _unknown(detail: str, code: str = "ADAPTER_OUTCOME_UNKNOWN") -> Outcome:
+    return "unknown", {"error_code": code, "error_detail": detail}
 
 
 def _partner_error(status: int, body: dict) -> Outcome:
@@ -223,13 +347,30 @@ def _partner_error(status: int, body: dict) -> Outcome:
     }
 
 
+def _unique_members(pairs: list[tuple[str, object]]) -> dict:
+    members = dict(pairs)
+    if len(members) != len(pairs):
+        raise ValueError("duplicate member")
+    return members
+
+
+def _parse_request(body: str) -> dict:
+    """The ConversionRequest, or {} if it is unreadable or two parsers could read it differently."""
+    try:
+        request = json.loads(body, object_pairs_hook=_unique_members)
+    except (ValueError, RecursionError):
+        return {}
+    return request if isinstance(request, dict) else {}
+
+
 def _receipt_fields(receipt: dict) -> dict[str, str]:
-    """The partner's receipt as strings, plus the signed original for auditing."""
+    """A verified partner receipt as strings, plus the signed original for auditing."""
     fields = {
         "conversion_id": receipt["conversionId"],
         "state": receipt["state"],
         "receipt_id": receipt["receiptId"],
         "partner_receipt_json": json.dumps(receipt, ensure_ascii=False, separators=(",", ":")),
+        "partner_receipt_verified": "true",
     }
     if receipt.get("settlementTxHash"):
         fields["tx_hash"] = receipt["settlementTxHash"]
@@ -239,24 +380,61 @@ def _receipt_fields(receipt: dict) -> dict[str, str]:
 
 
 class PartnerAdapter:
-    """Maps each capability to partner API calls. Makes no authorization decisions."""
+    """Maps each capability to partner API calls.
 
-    def __init__(self, partner: PartnerClient):
+    Decides which users a caller may ask about. Whether a conversion is authorized is
+    decided by the partner alone.
+    """
+
+    def __init__(
+        self,
+        partner: PartnerClient,
+        state: StateStore,
+        verify_receipt: Callable[[dict, dict], bool] = verify_partner_receipt,
+    ):
         self._partner = partner
+        self._state = state
+        self._verify_receipt = verify_receipt
         self._handlers = {ids.QUOTE: self._quote, ids.CONVERT: self._convert, ids.STATUS: self._status}
 
-    def handle(self, capability: str, payload: dict[str, str]) -> Outcome:
+    def handle(self, capability: str, payload: dict[str, str], caller: TrustedCaller) -> Outcome:
         expected = set(TOOLS[capability].input_schema["required"])
         if set(payload) != expected:
             return _invalid(f"payload must contain exactly: {', '.join(sorted(expected))}")
         try:
-            return self._handlers[capability](payload)
+            return self._handlers[capability](payload, caller)
+        except sqlite3.Error:
+            return _unknown("the adapter's state database is not usable")
+
+    def _verified_fields(self, receipt: dict, conversion_id: object) -> dict[str, str]:
+        """Raises unless the partner signed this receipt, for this conversion."""
+        # Read the manifest every time, so that a revoked key stops working at once.
+        status, manifest = self._partner.call("GET", "/v1/manifest")
+        if status != 200:
+            raise PartnerUnavailable("the partner receipt could not be verified without a manifest")
+        if not self._verify_receipt(receipt, manifest):
+            raise PartnerReceiptInvalid
+        fields = _receipt_fields(receipt)
+        if fields["conversion_id"].lower() != str(conversion_id).lower():
+            raise PartnerUnavailable("partner receipt is for another conversion")
+        return fields
+
+    def _guarded(self, call: Callable[[], Outcome]) -> Outcome:
+        try:
+            return call()
         except PartnerUnavailable as error:
             return _unknown(str(error))
+        except PartnerReceiptInvalid:
+            return _unknown("the partner receipt has no valid signature", "ADAPTER_PARTNER_RECEIPT_INVALID")
         except (KeyError, TypeError):
             return _unknown("partner response is missing a required field")
 
-    def _quote(self, payload: dict[str, str]) -> Outcome:
+    def _quote(self, payload: dict[str, str], caller: TrustedCaller) -> Outcome:
+        if not caller.may_access(payload["user_id"]):
+            return _forbidden()
+        return self._guarded(lambda: self._request_quote(payload))
+
+    def _request_quote(self, payload: dict[str, str]) -> Outcome:
         status, manifest = self._partner.call("GET", "/v1/manifest")
         if status != 200:
             return _partner_error(status, manifest)
@@ -292,40 +470,61 @@ class PartnerAdapter:
             "quote_json": json.dumps(quote, ensure_ascii=False, separators=(",", ":")),
         }
 
-    def _convert(self, payload: dict[str, str]) -> Outcome:
+    def _convert(self, payload: dict[str, str], caller: TrustedCaller) -> Outcome:
         key = payload["idempotency_key"]
         if not re.fullmatch(r"[\x21-\x7e]{1,255}", key):
             return _invalid("idempotency_key must be 1 to 255 visible ASCII characters")
         body = payload["conversion_request_json"]
+        request = _parse_request(body)
+        if not caller.may_access(request.get("userId")):
+            return _forbidden()
 
+        outcome = self._guarded(lambda: self._submit(body, key, request))
+        # A refused request created no conversion. Recording it would let a caller claim the
+        # conversion ID of another user. Every other outcome may have created one.
+        claim = [request.get(name) for name in ("conversionId", "userId", "quoteHash")]
+        if outcome[0] != "refused" and all(isinstance(value, str) for value in claim):
+            self._state.record_conversion(*claim)
+        return outcome
+
+    def _submit(self, body: str, key: str, request: dict) -> Outcome:
         # Forwarded unchanged, with or without an approval. The partner verifies the owner's
         # EIP-712 signature against its own records. Do not add a shortcut here: having a
         # valid MeshKit signature only proves which app is asking.
         status, receipt = self._partner.call("POST", "/v1/conversions", body, {"Idempotency-Key": key})
         if status not in (200, 201):
             return _partner_error(status, receipt)
-
-        fields = _receipt_fields(receipt)
-        # The partner accepted this body, so it is valid JSON with a conversionId.
-        try:
-            requested_id = json.loads(body)["conversionId"]
-        except (ValueError, KeyError, TypeError):
-            return _unknown("partner accepted a request without a readable conversionId")
-        if fields["conversion_id"].lower() != str(requested_id).lower():
-            return _unknown("partner receipt is for another conversion")
+        fields = self._verified_fields(receipt, request.get("conversionId"))
         if fields["state"] == "SETTLED":
             return "completed", fields
         return ("pending" if fields["state"] in PENDING_STATES else "failed"), fields
 
-    def _status(self, payload: dict[str, str]) -> Outcome:
+    def _status(self, payload: dict[str, str], caller: TrustedCaller) -> Outcome:
         conversion_id = payload["conversion_id"]
         if not re.fullmatch(r"0x[0-9a-fA-F]{64}", conversion_id):
             return _invalid("conversion_id must be 32-byte hex")
+        quote_hashes = None
+        if caller.users is not None:
+            # Receipts name no user, so this relies on the conversions recorded by _convert.
+            # Unrecorded IDs are refused without asking the partner whether they exist.
+            quote_hashes = {
+                quote_hash for user, quote_hash in self._state.conversions(conversion_id) if caller.may_access(user)
+            }
+            if not quote_hashes:
+                return _forbidden()
+        return self._guarded(lambda: self._look_up(conversion_id, quote_hashes))
+
+    def _look_up(self, conversion_id: str, quote_hashes: set[str] | None) -> Outcome:
         status, receipt = self._partner.call("GET", f"/v1/conversions/{conversion_id}")
         if status != 200:
             return _partner_error(status, receipt)
+        fields = self._verified_fields(receipt, conversion_id)
+        # The quote hash covers the user ID, so it shows that the recorded user is the right one
+        # even if the partner never confirmed the submission.
+        if quote_hashes is not None and receipt["quoteHash"].lower() not in quote_hashes:
+            return _forbidden()
         # "completed" refers to the lookup. The conversion's outcome is in "state".
-        return "completed", _receipt_fields(receipt)
+        return "completed", fields
 
 
 class MeshServer(ThreadingHTTPServer):
@@ -333,48 +532,55 @@ class MeshServer(ThreadingHTTPServer):
     # On macOS, address reuse would let us silently shadow a server on *:port.
     allow_reuse_address = False
 
-    def __init__(self, port: int, partner: PartnerClient, caller_public_key: str, receipt_seed: bytes):
-        self.adapter = PartnerAdapter(partner)
-        self.nonces = NonceStore()
+    def __init__(
+        self, port: int, partner: PartnerClient, callers: list[TrustedCaller], receipt_seed: bytes, state: StateStore
+    ):
+        self.adapter = PartnerAdapter(partner, state)
+        self.state = state
         self.signer = MeshReceiptSigner.from_seed(ids.RECEIPT_KEY_ID, receipt_seed)
-        self.trust = MeshSenderTrust(
-            caller_app_id=ids.CALLER_APP_ID,
-            caller_bundle_id=ids.CALLER_BUNDLE_ID,
-            request_signing_algorithm="Ed25519",
-            request_signing_key_id=ids.CALLER_KEY_ID,
-            public_key_base64=caller_public_key,
-        )
+        self.callers = {
+            (caller.trust.caller_app_id, caller.trust.request_signing_key_id): caller for caller in callers
+        }
         super().__init__(("127.0.0.1", port), Handler)
 
     def accept(self, body: dict, headers: dict[str, str]):
-        """Returns the verified request, or raises MeshValidationError."""
+        """Returns the verified request and its caller, or raises MeshValidationError."""
         try:
             request = mcpv2.extract_mesh_request(body, headers)
             capability = request.target.capability_id
             if capability not in TOOLS:
                 raise MeshValidationError("unsupported_capability", "unsupported capability")
+            # Both values are covered by the signature, which is checked against this caller's key.
+            app_id, key_id = request.caller.app_id, request.caller.public_key_id
+            caller = self.callers.get((app_id, key_id))
+            if caller is None:
+                raise MeshValidationError("trusted_caller_mismatch", "unknown caller")
             # validate_and_accept reserves the nonce before it checks the signature. Checking
             # the signature first stops unauthenticated callers from using up nonces.
-            verify_signature(request, self.trust)
+            verify_signature(request, caller.trust)
             validate_and_accept(
                 request=request,
-                policy=TARGET_POLICIES[capability],
+                policy=MeshTargetPolicy(
+                    allowed_caller_app_id=app_id, target_bundle_id=ids.TARGET_BUNDLE_ID, capability_id=capability
+                ),
                 invocation_policy=INVOCATION_POLICIES[capability],
-                trust=self.trust,
-                reserve_nonce=self.nonces.reserve,
+                trust=caller.trust,
+                reserve_nonce=lambda nonce: self.state.reserve_nonce(app_id, key_id, nonce),
             )
-            return request
+            return request, caller
         except MeshValidationError:
             raise
+        except sqlite3.Error as error:  # Without the database, a replay would go unnoticed.
+            raise MeshValidationError("nonce_store_unavailable", "nonce store is not usable") from error
         except Exception as error:  # Fail closed on input that MeshKit does not expect.
             raise MeshValidationError("invalid_encoding", "malformed MeshKit request") from error
 
     def call_tool(self, body: dict, headers: dict[str, str], rpc_id) -> dict:
         try:
-            request = self.accept(body, headers)
+            request, caller = self.accept(body, headers)
         except MeshValidationError as error:
             return mcpv2.build_error(rpc_id, error)
-        status, result = self.adapter.handle(request.target.capability_id, request.payload)
+        status, result = self.adapter.handle(request.target.capability_id, request.payload, caller)
         receipt = self.signer.make_receipt(
             receipt_id=f"rcpt-{uuid4().hex}",
             request=request,
@@ -455,21 +661,37 @@ def _key_bytes(value: str, name: str) -> bytes:
 def main() -> int:
     parser = argparse.ArgumentParser(description="MeshKit adapter for a mobile-web3 partner server")
     parser.add_argument("--partner-url", required=True, help="http:// loopback URL of the partner server")
-    parser.add_argument("--caller-public-key", required=True, help="Ed25519 public key (base64) of the trusted agent app")
+    callers_group = parser.add_mutually_exclusive_group(required=True)
+    callers_group.add_argument("--callers", help="JSON file that lists the trusted agent apps and their users")
+    callers_group.add_argument(
+        "--caller-public-key", help="Ed25519 public key (base64) of a single agent app, trusted for every user"
+    )
+    parser.add_argument(
+        "--nonce-db", default=str(DEFAULT_NONCE_DB), help="SQLite file for used nonces (default: %(default)s)"
+    )
     parser.add_argument("--port", type=int, default=8790, help="port on 127.0.0.1; 0 picks a free one (default: 8790)")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535 or args.port in RESERVED_PORTS:
         parser.error(f"--port must be 0 to 65535 and not one of {RESERVED_PORTS}")
     try:
         partner = PartnerClient(args.partner_url)
-        _key_bytes(args.caller_public_key, "--caller-public-key")
+        if args.callers is not None:
+            callers = load_callers(args.callers)
+        else:
+            _key_bytes(args.caller_public_key, "--caller-public-key")
+            callers = [trusted_caller(args.caller_public_key)]
         seed_env = os.environ.pop("MESHKIT_RECEIPT_SEED", None)
         seed = _key_bytes(seed_env, "MESHKIT_RECEIPT_SEED") if seed_env else secrets.token_bytes(32)
     except ValueError as error:
         parser.error(str(error))
 
     try:
-        server = MeshServer(args.port, partner, args.caller_public_key, seed)
+        state = StateStore(args.nonce_db)
+    except (OSError, sqlite3.Error) as error:
+        print(f"cannot open --nonce-db {args.nonce_db}: {error}", file=sys.stderr)
+        return 1
+    try:
+        server = MeshServer(args.port, partner, callers, seed, state)
     except OSError as error:
         print(f"cannot listen on 127.0.0.1:{args.port}: {error.strerror}", file=sys.stderr)
         return 1
