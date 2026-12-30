@@ -30,6 +30,17 @@ Development-only tooling (not redistributed): `typescript` (Apache-2.0), `tsx` (
 | `@noble/curves` | 1.9.1 | MIT | secp256k1 signatures, used by viem |
 | `@noble/hashes` | 1.8.0 | MIT | Hash functions, used by viem |
 
+## Python Dependencies of the MeshKit Example (not vendored)
+
+`examples/meshkit/setup.sh` installs these into a local virtual environment. None of their code is in this repository.
+
+| Component | Package | Version | License | Used by | Role |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| MeshKit Python SDK | `meshkit` ([Q00/meshkit](https://github.com/Q00/meshkit), `meshkit-py/`) | 0.1.0, commit `44a364c03c5651d260c5b11fc06ce5747d8ac252` | MIT | `examples/meshkit` | Signed app-to-app MCP requests, replay checks and target-signed receipts |
+| cryptography | `cryptography` ([pyca/cryptography](https://github.com/pyca/cryptography)) | `>=42`, required by MeshKit | Apache-2.0 OR BSD-3-Clause | MeshKit | Ed25519 |
+
+MeshKit is Copyright (c) 2026 MeshKit contributors and was created by 이재규 교수 (Q00). Its full license text is in the [upstream `LICENSE`](https://github.com/Q00/meshkit/blob/44a364c03c5651d260c5b11fc06ce5747d8ac252/LICENSE). Anyone who redistributes MeshKit must include that copyright and permission notice.
+
 ## External Tooling (not vendored)
 
 | Tool | License | Role |
@@ -48,5 +59,6 @@ Development-only tooling (not redistributed): `typescript` (Apache-2.0), `tsx` (
 
 - `@a2a-js/sdk`, `@maroo-chain/viem`, `@maroo-chain/contracts`, `@x402/core`, and `@mobilenext/mobile-mcp` are distributed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
 - `viem`, `@modelcontextprotocol/sdk`, and `zod` (https://github.com/colinhacks/zod) are distributed under the MIT License (https://opensource.org/license/mit).
+- `meshkit` (https://github.com/Q00/meshkit) is distributed under the MIT License, Copyright (c) 2026 MeshKit contributors.
 - Foundry is dual-licensed MIT / Apache-2.0 (https://github.com/foundry-rs/foundry).
-- Full license texts for installed packages are in `node_modules/<package>/LICENSE`.
+- Full license texts for installed npm packages are in `node_modules/<package>/LICENSE`.
