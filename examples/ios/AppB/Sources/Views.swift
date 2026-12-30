@@ -11,7 +11,7 @@ struct RootView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("DEMO KEY - local testing only")
+            Text(WalletNetwork.keyNotice)
                 .font(.subheadline.bold())
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 9)
@@ -111,7 +111,7 @@ struct ApprovalView: View {
                         Card {
                             AmountRow(title: "You give", value: message.pointsText, unit: "points", id: "b.amountIn")
                             Divider()
-                            AmountRow(title: "You receive", value: message.okrwText, unit: "OKRW", id: "b.amountOut")
+                            AmountRow(title: "You receive", value: message.okrwText, unit: WalletNetwork.coin, id: "b.amountOut")
                         }
                         Card {
                             Field("Requested by (name not signed)", request.partnerName, id: "b.partner")
@@ -120,7 +120,7 @@ struct ApprovalView: View {
                                 ? "\(message.expiry.formatted(date: .omitted, time: .standard)) (\(secondsLeft / 60)m \(secondsLeft % 60)s left)"
                                 : "Expired", id: "b.deadline")
                             Field("Nonce", message.nonce, mono: true, id: "b.nonce")
-                            Field("Contract on local chain \(String(domain.chainId))", domain.verifyingContract,
+                            Field("Contract on \(WalletNetwork.label)", domain.verifyingContract,
                                   mono: true, id: "b.contract")
                         }
                         Card {

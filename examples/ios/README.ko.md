@@ -71,7 +71,7 @@ pnpm demo:ios --manual --record out.mp4
 
 `pnpm demo:ios`와 `server/run.ts`는 항상 Anvil을 시작합니다. Maroo에서는 [LLM 에이전트 데모](../llm-agent/README.md)를 사용합니다. 이 데모의 서버는 포트 8788에서 같은 `/demo` API를 제공하고, 채팅 앱이 MW3 Partner를 대신합니다.
 
-> **먼저 지갑 소스를 수정해야 합니다.** 이 저장소의 MW3 Wallet은 체인 `31337`에만 서명하며, Maroo 요청은 "This demo wallet signs only for local chain 31337."이라는 메시지와 함께 거부합니다. 옵션이나 환경 변수로는 바꿀 수 없습니다. Maroo에서 실행하려면 [`AppB/Sources/Protocol.swift`](./AppB/Sources/Protocol.swift)의 `static let localChainId = 31337`을 `4100101`로 바꾸고 다시 빌드하세요. 이렇게 빌드한 지갑은 Anvil 요청에 서명하지 않으며 화면에는 여전히 "local chain"으로 표시되므로, 끝나면 원래대로 되돌리세요. 검사 자체는 없애지 마세요.
+> **지갑을 Maroo용으로 빌드하세요.** MW3 Wallet은 빌드할 때 정한 체인 하나에만 서명합니다. 기본값은 로컬 Anvil(체인 `31337`)입니다. `AppB/build.sh`를 실행할 때 `MW3_WALLET_NETWORK=maroo`를 지정하면 Maroo 테스트넷(체인 `4100101`)에만 서명하고 화면에도 Maroo 테스트넷으로 표시하는 지갑이 만들어집니다. 어느 빌드든 다른 체인의 요청은 거부하며, 요청으로 이 설정을 바꿀 수 없습니다. 소스는 수정하지 않아도 됩니다.
 
 추가로 필요한 것:
 
@@ -99,8 +99,17 @@ xcrun simctl list devices available
 xcrun simctl boot <SIMULATOR_UDID>            # 이미 부팅했다면 생략
 open -a Simulator
 examples/llm-agent/ios/build.sh <SIMULATOR_UDID>
-examples/ios/AppB/build.sh <SIMULATOR_UDID>   # 위에서 설명한 지갑 수정 후
+MW3_WALLET_NETWORK=maroo examples/ios/AppB/build.sh <SIMULATOR_UDID>
 ```
+
+지갑 빌드가 끝나면 `signs only for Maroo testnet, chain 4100101`이 출력되고, 앱 상단에는 "DEMO KEY - Maroo testnet only"가 표시됩니다.
+
+| `MW3_WALLET_NETWORK` | 지갑이 서명하는 유일한 체인 |
+| --- | --- |
+| 지정하지 않음 또는 `anvil` | 로컬 Anvil, 체인 `31337` |
+| `maroo` | Maroo 테스트넷, 체인 `4100101` |
+
+다른 값을 지정하면 빌드가 중단됩니다. 두 빌드는 앱 ID가 같아서 하나를 설치하면 다른 하나를 대체합니다. Anvil용으로 되돌리려면 변수 없이 `AppB/build.sh`를 다시 실행하세요. `pnpm demo:ios`와 `integration/build-all.sh`는 항상 Anvil용 지갑을 빌드합니다.
 
 MW3 Wallet을 먼저 열어 주소를 등록한 다음 **MW3 AI Agent**를 여세요. 10포인트를 0.5 tOKRW로 바꾸는 것처럼 작은 금액을 요청하고 지갑에서 승인합니다. 승인할 때마다 실제 테스트넷 트랜잭션을 보내며, 풀의 `maxPerTx`와 가용 잔액이 적용됩니다.
 

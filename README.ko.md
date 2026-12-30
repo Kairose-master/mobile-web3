@@ -83,7 +83,7 @@ pnpm conformance -- --self-test
 **현재 성숙도: 프로토타입이며 상용 환경에 쓸 수 없습니다**
 
 - **정산은 로컬 체인과 Maroo 테스트넷에서만 실행했습니다.** 현재 풀은 Maroo 테스트넷에 배포하고 소스 검증까지 마친 [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF)입니다. 이 풀에서 소유자가 승인한 정산과 재사용 거부를 확인했습니다. 레벨 1 적합성 검사와 메인테이너가 확인한 iOS 앱 두 개 사이의 정산([트랜잭션 `0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), 블록 22394)은 [이전 컨트랙트](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732)에서 실행한 과거 기록입니다. 이전 컨트랙트는 구버전(서명 없는 settle 포함, 폐기)이며, 두 실행 모두 현재 풀에서는 다시 하지 않았습니다. [배포 기록](./docs/deployments/maroo-testnet.md)을 참고하세요.
-- **두 iOS 데모는 기본 네트워크가 다릅니다.** `pnpm demo:ios`는 항상 로컬 Anvil을 사용합니다. LLM 에이전트 iOS 앱용 서버인 `pnpm demo:llm-agent`는 `--network anvil`을 지정하지 않으면 Maroo 테스트넷을 사용합니다. Maroo에서 실행하려면 지갑 소스 한 줄 수정, 코디네이터 키, 풀의 충분한 tOKRW 잔액도 필요합니다. [Maroo 테스트넷에서 실행하기](./examples/ios/README.ko.md#maroo-테스트넷에서-실행하기)를 참고하세요.
+- **두 iOS 데모는 기본 네트워크가 다릅니다.** `pnpm demo:ios`는 항상 로컬 Anvil을 사용합니다. LLM 에이전트 iOS 앱용 서버인 `pnpm demo:llm-agent`는 `--network anvil`을 지정하지 않으면 Maroo 테스트넷을 사용합니다. Maroo에서 실행하려면 `MW3_WALLET_NETWORK=maroo`로 빌드한 MW3 Wallet, 코디네이터 키, 풀의 충분한 tOKRW 잔액도 필요합니다. [Maroo 테스트넷에서 실행하기](./examples/ios/README.ko.md#maroo-테스트넷에서-실행하기)를 참고하세요.
 - **기존 패키지는 v1 이전에 만들어졌습니다.** 기존 패키지는 Ed25519로 승인에 서명하지만 v1은 EIP-712 승인을 정의합니다. [패키지 대응 관계](./docs/architecture.ko.md#13-app2app-protocol-v1-대응-관계)를 참고하세요.
 - **x402 v2는 데모입니다.** 네이티브 결제 흐름은 소유자 승인과 별개이며 x402 명세 전체를 구현하지 않습니다.
 - **ERC-8004는 선택 사항입니다.** [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004)는 이더리움 표준 초안(draft)이며, 이 프로토콜은 여기에 의존하지 않습니다.

@@ -1,4 +1,4 @@
-// Runs the app's own Protocol.swift, Signer.swift and signer.js on iOS. Prints JSON for verify.ts.
+// Runs the app's own Protocol.swift, Signer.swift and signer.js on iOS or macOS. Prints JSON for verify.ts.
 // Usage: signer-test <signer.js> <privateKey> <base64url QuoteView>
 import Foundation
 

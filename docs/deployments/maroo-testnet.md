@@ -9,7 +9,7 @@
 
 The iOS settlement and the conformance run have not been repeated on the current contract.
 
-`pnpm demo:ios` always uses local Anvil and has no network option. `pnpm demo:llm-agent`, the server for the LLM agent iOS app, uses Maroo testnet and the current contract by default; `--network anvil` switches it to a local chain. For the full steps, including the wallet change it needs, see [Run on Maroo testnet](../../examples/ios/README.md#run-on-maroo-testnet).
+`pnpm demo:ios` always uses local Anvil and has no network option. `pnpm demo:llm-agent`, the server for the LLM agent iOS app, uses Maroo testnet and the current contract by default; `--network anvil` switches it to a local chain. MW3 Wallet must be built with `MW3_WALLET_NETWORK=maroo` to sign for Maroo testnet; the default build signs only for local Anvil. For the full steps, see [Run on Maroo testnet](../../examples/ios/README.md#run-on-maroo-testnet) ([한국어](../../examples/ios/README.ko.md#maroo-테스트넷에서-실행하기)).
 
 ## Current deployment
 
@@ -160,7 +160,7 @@ The replay's revert reason, `NonceAlreadyUsed`, was read by repeating the call w
 | Owner and recipient | [`0xf69b1c44da63d05DDA2896CDF32291f42Cc6f5Fe`](https://explorer-testnet.maroo.io/address/0xf69b1c44da63d05DDA2896CDF32291f42Cc6f5Fe) |
 | Submitted by | The coordinator, `0x05bE162ADfd58AA120A8ec525807a2a340e3Cb90` |
 
-The transaction does not show which app or wallet build produced the signature. The MW3 Wallet source in this repository signs only for chain `31337`, so [repeating this run needs a wallet build that accepts chain `4100101`](../../examples/ios/README.md#run-on-maroo-testnet).
+The transaction does not show which app or wallet build produced the signature. To run the iOS flow on Maroo testnet now, [build MW3 Wallet with `MW3_WALLET_NETWORK=maroo`](../../examples/ios/README.md#run-on-maroo-testnet). That option was added after this settlement.
 
 ### Conformance run, old contract
 

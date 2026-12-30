@@ -71,7 +71,7 @@ On success, failure or Ctrl+C, the command stops the server, Anvil, the UI test 
 
 `pnpm demo:ios` and `server/run.ts` always start Anvil. The Maroo path is the [LLM agent demo](../llm-agent/README.md). Its server serves the same `/demo` API on port 8788, and its chat app replaces MW3 Partner.
 
-> **The wallet needs a source change first.** MW3 Wallet in this repository signs only for chain `31337` and refuses a Maroo request with "This demo wallet signs only for local chain 31337." No option or environment variable changes this. For a Maroo run, change `static let localChainId = 31337` to `4100101` in [`AppB/Sources/Protocol.swift`](./AppB/Sources/Protocol.swift) and rebuild. That build no longer signs for Anvil, and its on-screen text still says "local chain", so revert the change afterwards. Do not remove the check.
+> **Build the wallet for Maroo.** MW3 Wallet signs for exactly one chain, fixed when it is built. The default is local Anvil, chain `31337`. Set `MW3_WALLET_NETWORK=maroo` when you run `AppB/build.sh` to get a wallet that signs only for Maroo testnet, chain `4100101`, and says so on screen. Each build refuses requests for any other chain, and a request cannot change the setting. No source edit is needed.
 
 You also need:
 
@@ -99,8 +99,17 @@ xcrun simctl list devices available
 xcrun simctl boot <SIMULATOR_UDID>            # skip if it is already booted
 open -a Simulator
 examples/llm-agent/ios/build.sh <SIMULATOR_UDID>
-examples/ios/AppB/build.sh <SIMULATOR_UDID>   # after the wallet change above
+MW3_WALLET_NETWORK=maroo examples/ios/AppB/build.sh <SIMULATOR_UDID>
 ```
+
+The wallet build ends with `signs only for Maroo testnet, chain 4100101`, and the app's banner reads "DEMO KEY - Maroo testnet only".
+
+| `MW3_WALLET_NETWORK` | The wallet signs only for |
+| --- | --- |
+| Not set, or `anvil` | Local Anvil, chain `31337` |
+| `maroo` | Maroo testnet, chain `4100101` |
+
+Any other value stops the build. Both builds use the same app ID, so installing one replaces the other. To return to Anvil, run `AppB/build.sh` again without the variable. `pnpm demo:ios` and `integration/build-all.sh` always build the Anvil wallet.
 
 Open MW3 Wallet first so that it registers its address, then **MW3 AI Agent**. Ask for a small conversion, such as 10 points to 0.5 tOKRW, and approve it in the wallet. Every approval sends a real testnet transaction, and the pool's `maxPerTx` and available balance apply.
 
@@ -214,5 +223,5 @@ The wallet generates its own demo key on first launch and keeps it in its Keycha
 Other tests:
 
 - `AppA/test.sh` tests the partner app's logic on macOS, without a simulator.
-- `AppB/test/run.sh <UDID>` compares wallet signatures with viem and the protocol package. It needs a booted simulator and an existing `AppB` build.
+- `AppB/test/run.sh <UDID>` compares wallet signatures with viem and the protocol package, and checks that requests for other chains are refused. It needs a booted simulator and an existing `AppB` build. `AppB/test/run.sh --macos` runs the same checks without either. Both need `pnpm build` first, and `MW3_WALLET_NETWORK=maroo` tests the Maroo setting.
 - `pnpm exec tsx examples/ios/server/test.ts` tests a running server. It replaces the registered owner and spends 20,000 points, so restart the server before using the apps again.
