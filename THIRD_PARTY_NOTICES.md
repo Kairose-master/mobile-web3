@@ -20,11 +20,21 @@ Commodity protocol layers are consumed as dependencies under permissive licenses
 
 Development-only tooling (not redistributed): `typescript` (Apache-2.0), `tsx` (MIT), `vitest` (MIT), `@types/node` (MIT).
 
+## Bundled in the iOS Demo Wallet
+
+`examples/ios/AppB/build.sh` bundles these packages into `signer.js` inside the MW3 Wallet app. The generated bundle is not committed. Full license texts are in [`examples/ios/AppB/THIRD_PARTY_LICENSES.txt`](./examples/ios/AppB/THIRD_PARTY_LICENSES.txt) and are copied into the app.
+
+| Package | Version | License | Role |
+| :--- | :--- | :--- | :--- |
+| `viem` | 2.58.15 | MIT | EIP-712 hashing, signing and signer recovery |
+| `@noble/curves` | 1.9.1 | MIT | secp256k1 signatures, used by viem |
+| `@noble/hashes` | 1.8.0 | MIT | Hash functions, used by viem |
+
 ## External Tooling (not vendored)
 
 | Tool | License | Role |
 | :--- | :--- | :--- |
-| Foundry (`forge`, `anvil`) | MIT OR Apache-2.0 | Compiles and tests `contracts/`; `anvil` provides the local EVM for `anvil-e2e.test.ts` and `x402-anvil-e2e.test.ts` |
+| Foundry (`forge`, `anvil`) | MIT OR Apache-2.0 | Compiles and tests `contracts/`; `anvil` provides the local EVM for `anvil-e2e.test.ts`, `x402-anvil-e2e.test.ts` and the iOS demo |
 
 **forge-std is not used.** `contracts/foundry.toml` sets `libs = []`, and `contracts/test/OkrwConversionPool.t.sol` declares the minimal `Vm` cheatcode interface it needs inline. No Foundry library code is copied into this repository.
 
