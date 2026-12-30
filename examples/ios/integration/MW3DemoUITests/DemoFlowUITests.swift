@@ -35,8 +35,15 @@ final class DemoFlowUITests: XCTestCase {
         hold()
 
         step("launch-partner")
+        let meshkit = env["MW3_MESHKIT"] == "1"
+        if meshkit {
+            for name in ["MW3_MESHKIT", "MW3_MESHKIT_URL", "MW3_MESHKIT_RECEIPT_KEY", "MW3_MESHKIT_CALLER_SEED"] {
+                partner.launchEnvironment[name] = try XCTUnwrap(env[name], "Missing \(name)")
+            }
+        }
         partner.launch()
         waitForStatus("Ready")
+        XCTAssertEqual(element("a.meshkit", in: partner).exists, meshkit)
         try setUpOwnerIfAsked()
         let initial = try readState()
         let initialPoints = try points(initial)
@@ -73,6 +80,7 @@ final class DemoFlowUITests: XCTestCase {
         let replayed = try readState()
         XCTAssertEqual(replayed.points, settled.points, "Replay changed the points balance")
         XCTAssertEqual(replayed.ownerOkrwFormatted, settled.ownerOkrwFormatted, "Replay changed the OKRW balance")
+        XCTAssertTrue(element("a.refusal", in: partner).label.contains("NonceAlreadyUsed"))
         logText("a.refusal")
         capture("06-replay-refused")
         hold()

@@ -35,7 +35,7 @@ try {
     console.error("[chain] anvil stopped unexpectedly");
     stop(1);
   });
-  glue = await createGlue(chain);
+  glue = await createGlue(chain, { meshkit: process.env.MW3_MESHKIT === "1" });
   const { server, partnerUrl } = glue;
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

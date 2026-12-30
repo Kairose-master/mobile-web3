@@ -9,6 +9,7 @@
     "demo": "pnpm --filter @mobile-web3/demo demo",
     "test:contracts": "cd contracts && forge test -vv",
     "demo:ios": "bash examples/ios/demo.sh",
+    "demo:ios:meshkit": "bash examples/ios/demo.sh --meshkit",
     "demo:ui": "pnpm --filter @mobile-web3/demo demo:ui",
     "typecheck": "pnpm -r build && tsc -p scripts/maroo-testnet/tsconfig.json && tsc -p examples/llm-agent/tsconfig.json && tsc -p examples/meshkit/tsconfig.json",
     "demo:sim": "pnpm build && pnpm --filter @mobile-web3/demo demo",

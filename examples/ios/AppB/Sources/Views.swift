@@ -1,5 +1,13 @@
 import SwiftUI
 
+private func chainName(_ id: Int) -> String {
+    switch id {
+    case 4_100_101: return "Maroo Testnet"
+    case 31_337: return "Local Anvil"
+    default: return "chain \(id)"
+    }
+}
+
 extension Color {
     static let brand = Color(red: 0.02, green: 0.47, blue: 0.30)
     static let brandSoft = Color(red: 0.90, green: 0.96, blue: 0.93)
@@ -120,7 +128,7 @@ struct ApprovalView: View {
                                 ? "\(message.expiry.formatted(date: .omitted, time: .standard)) (\(secondsLeft / 60)m \(secondsLeft % 60)s left)"
                                 : "Expired", id: "b.deadline")
                             Field("Nonce", message.nonce, mono: true, id: "b.nonce")
-                            Field("Contract on local chain \(String(domain.chainId))", domain.verifyingContract,
+                            Field("Contract on \(chainName(domain.chainId))", domain.verifyingContract,
                                   mono: true, id: "b.contract")
                         }
                         Card {

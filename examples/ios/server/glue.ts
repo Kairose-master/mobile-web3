@@ -1,11 +1,13 @@
 /** The /demo HTTP API used by both iOS apps, on top of the reference partner server. */
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import { isDeepStrictEqual } from "node:util";
 import { formatEther, isAddress, zeroAddress, type Address, type Hex } from "viem";
 import { createInMemoryAccounts, DEMO_USER_ID } from "../../../packages/conformance/dist/index.js";
 import {
   agentIdHash,
   buildApp2AppDomain,
+  createProtocolError,
   DIRECTION_CODE,
   hashQuote,
   PROTOCOL_VERSION,
@@ -37,6 +39,7 @@ interface DemoRequest {
   approval: UnsignedApproval;
   status: "pending" | "rejected" | "settled";
   signed?: OwnerApprovalEnvelope;
+  requestedAt: number;
 }
 
 class DemoError extends Error {
@@ -91,9 +94,10 @@ export interface Glue {
   close(): void;
 }
 
-export async function createGlue(chain: Chain): Promise<Glue> {
+export async function createGlue(chain: Chain, { meshkit = false } = {}): Promise<Glue> {
   let owner: Address | null = null;
   const requests = new Map<string, DemoRequest>();
+  const meshQuotes = new Map<string, ProtocolQuote>();
   /** Approvals being submitted now, by conversionId. payOut refuses to pay without one. */
   const approvals = new Map<string, OwnerApprovalEnvelope>();
   const settlements = new Map<string, Settled>();
@@ -137,20 +141,25 @@ export async function createGlue(chain: Chain): Promise<Glue> {
   const partnerUrl = await partner.listen();
   const { partnerId, displayName, partnerIdHash } = partner.manifest;
 
-  async function callPartner<T>(path: string, body: unknown, headers: Record<string, string> = {}): Promise<T> {
+  async function partnerPost(path: string, body: unknown, headers: Record<string, string> = {}) {
     const response = await fetch(`${partnerUrl}${path}`, {
       method: "POST",
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify(body),
     });
-    const result = await response.json();
-    if (!response.ok) {
-      const problem = result as ProtocolError;
-      // MW3_INVALID_SIGNATURE -> InvalidSignature
-      const code = problem.code.slice(4).toLowerCase().replace(/(?:^|_)([a-z])/g, (_match, c: string) => c.toUpperCase());
-      throw new DemoError(problem.status, code, problem.detail);
-    }
+    return { status: response.status, result: await response.json() };
+  }
+
+  async function callPartner<T>(path: string, body: unknown, headers: Record<string, string> = {}): Promise<T> {
+    const { status, result } = await partnerPost(path, body, headers);
+    if (status >= 400) throw partnerError(result as ProtocolError);
     return result as T;
+  }
+
+  function partnerError(problem: ProtocolError) {
+    // MW3_INVALID_SIGNATURE -> InvalidSignature
+    const code = problem.code.slice(4).toLowerCase().replace(/(?:^|_)([a-z])/g, (_match, c: string) => c.toUpperCase());
+    return new DemoError(problem.status, code, problem.detail);
   }
 
   async function balances() {
@@ -211,6 +220,10 @@ export async function createGlue(chain: Chain): Promise<Glue> {
       userId: DEMO_USER_ID,
       amountIn,
     });
+    return walletQuote(quote, recipient);
+  }
+
+  function walletQuote(quote: ProtocolQuote, recipient: Address) {
     assertPartnerData(validateQuote(quote), "quote");
     if (hashQuote(quote) !== quote.quoteHash) throw new Error("Quote hash does not match the quote");
 
@@ -234,9 +247,9 @@ export async function createGlue(chain: Chain): Promise<Glue> {
         deadline: quote.expiresAt,
       },
     };
-    requests.set(key(conversionId), { quote, approval, status: "pending" });
+    requests.set(key(conversionId), { quote, approval, status: "pending", requestedAt: Math.floor(Date.now() / 1000) });
     const pointsPerOkrw = (BigInt(quote.rateDenominator) * 10n ** 18n) / BigInt(quote.rateNumerator);
-    console.log(`[demo] quoted ${conversionId} ${amountIn} points -> ${formatOkrw(BigInt(quote.amountOut))} OKRW`);
+    console.log(`[demo] quoted ${conversionId} ${quote.amountIn} points -> ${formatOkrw(BigInt(quote.amountOut))} OKRW`);
     return {
       conversionId,
       partnerName: displayName,
@@ -251,22 +264,24 @@ export async function createGlue(chain: Chain): Promise<Glue> {
     };
   }
 
-  async function submit(body: Record<string, unknown>) {
+  function parseApproval(body: unknown): OwnerApprovalEnvelope {
     const schema = validateOwnerApproval(body);
     if (!schema.valid) throw new DemoError(400, "InvalidSchema", schema.errors.join("; "));
-    const signed = body as unknown as OwnerApprovalEnvelope;
-    const { conversionId } = signed.message;
-    const request = findRequest(conversionId);
-    assertPending(request);
+    return body as OwnerApprovalEnvelope;
+  }
+
+  function assertApprovalMatches(signed: OwnerApprovalEnvelope, request: DemoRequest) {
     const { signature: _signature, ...unsigned } = signed;
     if (comparable(unsigned) !== comparable(request.approval)) {
       throw new DemoError(400, "ApprovalMismatch", "The approval differs from the request that was sent to the owner");
     }
 
-    const { quote } = request;
-    const conversion: ConversionRequest = {
+  }
+
+  function conversionTemplate({ quote, approval }: DemoRequest, requestedAt: number): Omit<ConversionRequest, "approval"> {
+    return {
       protocolVersion: PROTOCOL_VERSION,
-      conversionId,
+      conversionId: approval.message.conversionId,
       partnerId,
       quoteId: quote.quoteId,
       quoteHash: quote.quoteHash,
@@ -275,28 +290,54 @@ export async function createGlue(chain: Chain): Promise<Glue> {
       agentId: AGENT_ID,
       amountIn: quote.amountIn,
       amountOut: quote.amountOut,
-      recipient: signed.message.recipient,
-      approval: signed,
-      requestedAt: Math.floor(Date.now() / 1000),
+      recipient: approval.message.recipient,
+      requestedAt,
     };
-    assertPartnerData(validateConversionRequest(conversion), "conversion request");
+  }
 
+  async function submit(body: Record<string, unknown>) {
+    const signed = parseApproval(body);
+    const request = findRequest(signed.message.conversionId);
+    assertPending(request);
+    assertApprovalMatches(signed, request);
+    const conversion = { ...conversionTemplate(request, Math.floor(Date.now() / 1000)), approval: signed };
+    assertPartnerData(validateConversionRequest(conversion), "conversion request");
+    const result = await forwardConversion(conversion, request);
+    if (result.status >= 400) throw partnerError(result.result as ProtocolError);
+    return settlementOutcome(request);
+  }
+
+  async function forwardConversion(conversion: ConversionRequest, request: DemoRequest) {
+    const { approval, conversionId } = conversion;
     const id = key(conversionId);
-    approvals.set(id, signed);
-    let receipt: ProtocolReceipt;
+    approvals.set(id, approval);
     try {
-      receipt = await callPartner<ProtocolReceipt>("/v1/conversions", conversion, { "idempotency-key": id });
+      const response = await partnerPost("/v1/conversions", conversion, { "idempotency-key": id });
+      if (response.status < 400) recordSettlement(request, approval, response.result);
+      return response;
     } finally {
       approvals.delete(id);
     }
-    assertPartnerData(validateReceipt(receipt), "receipt");
-    const settled = settlements.get(id);
+  }
+
+  function recordSettlement(request: DemoRequest, signed: OwnerApprovalEnvelope, body: unknown) {
+    assertPartnerData(validateReceipt(body), "receipt");
+    const receipt = body as ProtocolReceipt;
+    const { conversionId } = signed.message;
+    const settled = settlements.get(key(conversionId));
     if (receipt.state !== "SETTLED" || !settled || receipt.settlementTxHash !== settled.txHash) {
       throw new Error(`Partner returned state ${receipt.state} without a matching settlement`);
     }
+    if (request.status === "settled") return;
     request.status = "settled";
     request.signed = signed;
     console.log(`[demo] settled ${conversionId} tx=${settled.txHash} block=${settled.blockNumber}`);
+  }
+
+  async function settlementOutcome(request: DemoRequest) {
+    const { conversionId } = request.approval.message;
+    const settled = settlements.get(key(conversionId));
+    if (request.status !== "settled" || !settled) throw new DemoError(409, "NotSettled", "Conversion has not settled");
     return {
       status: "settled",
       conversionId,
@@ -331,23 +372,103 @@ export async function createGlue(chain: Chain): Promise<Glue> {
 
   const posts: Record<string, (body: Record<string, unknown>) => unknown> = {
     "/demo/register": register,
-    "/demo/request": requestConversion,
-    "/demo/submit": submit,
     "/demo/reject": reject,
-    "/demo/replay": replay,
+    ...(meshkit ? {
+      "/demo/mesh/approval": meshWalletQuote,
+      "/demo/mesh/template": ({ conversionId }) => {
+        const request = findRequest(conversionId);
+        return conversionTemplate(request, request.requestedAt);
+      },
+      "/demo/mesh/settlement": ({ conversionId }) => settlementOutcome(findRequest(conversionId)),
+    } : { "/demo/request": requestConversion, "/demo/submit": submit, "/demo/replay": replay }),
   };
   // One change at a time, so a reject cannot race a submit.
   let queue: Promise<unknown> = Promise.resolve();
 
-  async function route(req: IncomingMessage): Promise<unknown> {
+  function serialized<T>(handler: () => T) {
+    const result = queue.then(handler);
+    queue = result.catch(() => undefined);
+    return result;
+  }
+
+  async function meshWalletQuote({ quote }: Record<string, unknown>) {
+    const id = (quote as { quoteId?: unknown } | undefined)?.quoteId;
+    const issued = typeof id === "string" ? meshQuotes.get(id) : undefined;
+    if (!issued || !isDeepStrictEqual(issued, quote)) throw new DemoError(400, "InvalidQuote", "Expected a quote issued through MeshKit");
+    if (!owner) throw new DemoError(409, "OwnerNotRegistered", "Open MW3 Wallet first to register the owner");
+    meshQuotes.delete(issued.quoteId);
+    return walletQuote(issued, owner);
+  }
+
+  // Loopback-only App2App v1 ingress for the existing MeshKit adapter. Keep the
+  // reference partner's responses (including its signed settlement receipt) intact.
+  async function meshPartner(req: IncomingMessage, path: string): Promise<{ status: number; result: unknown }> {
+    try {
+      if (req.method === "GET" && (path === "/v1/manifest" || /^\/v1\/conversions\/0x[\da-fA-F]{64}$/.test(path))) {
+        const response = await fetch(`${partnerUrl}${path}`);
+        return { status: response.status, result: await response.json() };
+      }
+      if (req.method !== "POST") throw new DemoError(404, "NotFound", "No such endpoint");
+      const body = await readBody(req);
+      if (path === "/v1/quotes") return await serialized(async () => {
+        if (!owner || body.direction !== "outbound" || body.userId !== DEMO_USER_ID) {
+          throw new DemoError(400, "InvalidQuote", "Expected a registered wallet and an outbound demo quote");
+        }
+        const response = await partnerPost(path, body);
+        if (response.status === 201) {
+          const quote = response.result as ProtocolQuote;
+          if (BigInt(quote.amountIn) > (await points.getBalance(DEMO_USER_ID))) {
+            throw new DemoError(422, "InsufficientBalance", "Not enough points for this conversion");
+          }
+          meshQuotes.set(quote.quoteId, quote);
+          console.log(`[meshkit-demo] quote ${quote.quoteId}`);
+        }
+        return response;
+      });
+      if (path === "/v1/conversions") return await serialized(async () => {
+        const schema = validateConversionRequest(body);
+        if (!schema.valid) throw new DemoError(400, "InvalidSchema", schema.errors.join("; "));
+        const conversion = body as unknown as ConversionRequest;
+        const request = findRequest(conversion.conversionId);
+        const signed = parseApproval(conversion.approval);
+        assertApprovalMatches(signed, request);
+        const { approval: _approval, ...template } = conversion;
+        if (!isDeepStrictEqual(template, conversionTemplate(request, request.requestedAt))) {
+          throw new DemoError(400, "ConversionMismatch", "Conversion differs from the wallet request");
+        }
+        const id = key(conversion.conversionId);
+        const idempotency = req.headers["idempotency-key"];
+        if (idempotency === `replay-${id}`) {
+          if (!request.signed || !isDeepStrictEqual(signed, request.signed)) {
+            throw new DemoError(409, "NotSettled", "Replay requires the exact settled owner approval");
+          }
+          const { error } = await replay({ conversionId: id });
+          if (error !== "NonceAlreadyUsed") throw new Error(`Unexpected contract replay refusal: ${error}`);
+          const result = createProtocolError("MW3_NONCE_REPLAY", error);
+          return { status: result.status, result };
+        }
+        if (idempotency !== id) throw new DemoError(400, "InvalidIdempotencyKey", "Expected the conversion ID");
+        if (request.status !== "settled") assertPending(request);
+        const response = await forwardConversion(conversion, request);
+        if (request.status === "settled") console.log(`[meshkit-demo] conversion ${id}`);
+        return response;
+      });
+      throw new DemoError(404, "NotFound", "No such endpoint");
+    } catch (error) {
+      if (!(error instanceof DemoError) || error.status >= 500) throw error;
+      const result = createProtocolError("MW3_INVALID_SCHEMA", error.message);
+      return { status: result.status, result };
+    }
+  }
+
+  async function route(req: IncomingMessage): Promise<{ status: number; result: unknown }> {
     const path = (req.url ?? "/").split("?")[0]!;
-    if (req.method === "GET" && path === "/demo/state") return state();
+    if (meshkit && path.startsWith("/v1/")) return meshPartner(req, path);
+    if (req.method === "GET" && path === "/demo/state") return { status: 200, result: await state() };
     const handler = req.method === "POST" && Object.hasOwn(posts, path) ? posts[path] : undefined;
     if (!handler) throw new DemoError(404, "NotFound", "No such endpoint");
     const body = await readBody(req);
-    const result = queue.then(() => handler(body));
-    queue = result.catch(() => undefined);
-    return result;
+    return { status: 200, result: await serialized(() => handler(body)) };
   }
 
   const server = createServer((req, res) => {
@@ -356,7 +477,7 @@ export async function createGlue(chain: Chain): Promise<Glue> {
       res.end(JSON.stringify(body));
     };
     route(req).then(
-      (body) => send(200, body),
+      ({ status, result }) => send(status, result),
       (error: unknown) => {
         const known = error instanceof DemoError;
         const message = error instanceof Error ? error.message : String(error);
