@@ -1,18 +1,11 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ConversionCoordinator, PartnerValueApp } from "@mobile-web3/app2app";
-import type { OneTimeApprovalToken } from "@mobile-web3/shared";
-import { createPublicKey } from "node:crypto";
+import { validateOwnerApproval, type OwnerApprovalEnvelope } from "@mobile-web3/protocol";
 import { z } from "zod";
-import { parseOwnerPublicKey } from "./owner-keys.js";
 
 export interface MobileWeb3McpServerDeps {
   coordinator: ConversionCoordinator;
   apps: PartnerValueApp[];
-  /**
-   * PUBLIC key of the owner's approval authority. The server only ever sees the public key; it never holds
-   * the owner's signing key and cannot mint approvals. Tokens from any other issuer are rejected up front.
-   */
-  trustedApprovalPublicKeyPem?: string;
   now?: () => number;
   name?: string;
   version?: string;
@@ -26,11 +19,17 @@ export const APP2APP_PROTOCOL_VERSION = "1.0";
 export const APP2APP_SPEC_URL = "https://github.com/Kairose-master/mobile-web3/blob/main/docs/spec/v1/SPEC.md";
 export const MCP_SERVER_DESCRIPTION =
   `Owner-approved App2App conversions (local prototype). References Mobile-Web3 App2App Protocol protocolVersion ${APP2APP_PROTOCOL_VERSION}: ${APP2APP_SPEC_URL}. ` +
-  "Holds only the owner's public key and cannot approve conversions.";
+  "Requires v1 EIP-712 OwnerApproval signed externally; the coordinator pins the owner's address.";
 
 const ADDR = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
 const UINT = z.string().regex(/^[0-9]+$/, "decimal integer string");
-const TOKEN = z.record(z.string(), z.unknown());
+const APPROVAL = z.object({
+  protocolVersion: z.literal("1.0"), scheme: z.literal("eip712"),
+  domain: z.strictObject({ name: z.literal("MobileWeb3App2App"), version: z.literal("1"), chainId: z.number().int().positive(), verifyingContract: ADDR, salt: z.string().regex(/^0x[0-9a-fA-F]{64}$/) }),
+  message: z.strictObject({ conversionId: z.string().regex(/^0x[0-9a-fA-F]{64}$/), quoteHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/), partnerIdHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/), owner: ADDR, agent: ADDR, agentIdHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/), direction: z.union([z.literal(0), z.literal(1)]), amountIn: UINT, amountOut: UINT, recipient: ADDR, nonce: UINT, deadline: z.number().int().nonnegative() }),
+  signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/),
+}).strict();
+const AGENT = z.string().min(1).max(200);
 
 /** JSON-safe (bigint -> string). */
 export function toJson(v: unknown): unknown {
@@ -41,7 +40,6 @@ const err = (code: string, message: string, extra: Record<string, unknown> = {})
   const body = toJson({ ok: false, error: code, message, ...extra }) as Record<string, unknown>;
   return { isError: true, content: [{ type: "text" as const, text: JSON.stringify(body) }], structuredContent: body };
 };
-const pem = (p: string) => { try { return createPublicKey(p).export({ type: "spki", format: "pem" }).toString(); } catch { return undefined; } };
 
 function errorCode(e: string): string {
   const m = /(REQUIRE_OWNER_APPROVAL|DENY_[A-Z_]+)/.exec(e);
@@ -64,20 +62,16 @@ export function describeApp(a: PartnerValueApp) {
 export function createMobileWeb3McpServer(deps: MobileWeb3McpServerDeps): McpServer {
   const { coordinator } = deps;
   const now = deps.now ?? (() => Date.now());
-  const trusted = deps.trustedApprovalPublicKeyPem === undefined ? undefined : parseOwnerPublicKey(deps.trustedApprovalPublicKeyPem);
   const server = new McpServer({
     name: deps.name ?? "mobile-web3", version: deps.version ?? "0.1.0",
     description: MCP_SERVER_DESCRIPTION, websiteUrl: APP2APP_SPEC_URL,
   });
   const app = (id: string) => coordinator.getApp(id);
 
-  /** Rejects self-approval and untrusted issuers before the coordinator is touched. */
-  const screenApproval = (selfApprove: boolean | undefined, token: Record<string, unknown> | undefined) => {
-    if (selfApprove === true) return err("self-approval-forbidden", "Agents/servers may not approve their own value transfers; the owner must sign the consentPayload externally.");
-    if (token && trusted) {
-      const p = typeof token.issuerPublicKeyPem === "string" ? pem(token.issuerPublicKeyPem) : undefined;
-      if (p !== trusted) return err("DENY_APPROVAL_UNTRUSTED_ISSUER", "approval token was not issued by the trusted owner authority (self-approval-forbidden)");
-    }
+  const screenApproval = (selfApprove: boolean | undefined, approval: unknown) => {
+    if (selfApprove === true) return err("self-approval-forbidden", "Agents/servers may not approve their own value transfers; the owner must sign externally.");
+    if (approval === undefined) return err("REQUIRE_OWNER_APPROVAL", "Submit a v1 EIP-712 OwnerApproval signed by the owner");
+    if (!validateOwnerApproval(approval).valid) return err("MW3_INVALID_SCHEMA", "Expected a v1 EIP-712 OwnerApproval");
     return undefined;
   };
 
@@ -94,46 +88,42 @@ export function createMobileWeb3McpServer(deps: MobileWeb3McpServerDeps): McpSer
       return ok({ appId, userId, assetSymbol: b.assetSymbol, available: b.available, bonus: b.bonus, held: b.held });
     });
 
-  server.registerTool("get_outbound_quote", { description: "Quote in-app asset -> OKRW. Returns the canonical consentPayload the owner must sign externally: show the owner this full JSON result so they can run `mobile-web3-owner-signer sign`, then submit the signed JSON as approvalToken.", inputSchema: { userId: z.string().min(1), appId: z.string().min(1), amountIn: UINT, recipient: ADDR } },
-    async ({ userId, appId, amountIn, recipient }) => {
+  server.registerTool("get_outbound_quote", { description: "Quote in-app asset -> OKRW. Show the full JSON to the owner for external EIP-712 signing, then submit the signed envelope as approval.", inputSchema: { userId: z.string().min(1), appId: z.string().min(1), amountIn: UINT, recipient: ADDR, callerAgentId: AGENT } },
+    async ({ userId, appId, amountIn, recipient, callerAgentId }) => {
       const a = app(appId); if (!a) return err("APP_NOT_REGISTERED", appId);
       try {
         const quote = await a.getQuote({ userId, amountIn: BigInt(amountIn), now: now() });
-        return ok({ quote, consentPayload: coordinator.buildConsentPayload(quote, recipient as `0x${string}`), approval: { actionType: "payment", recipient } });
+        return ok({ quote: coordinator.buildConsentPayload(quote, recipient as `0x${string}`).quote, approvalRequest: { callerAgentId, recipient } });
       } catch (e) { return err("QUOTE_FAILED", (e as Error).message); }
     });
 
-  server.registerTool("get_inbound_quote", { description: "Quote OKRW -> in-app asset (+ non-convertible bonus). Returns the consentPayload the owner must sign externally: show the owner this full JSON result so they can run `mobile-web3-owner-signer sign`, then submit the signed JSON as approvalToken.", inputSchema: { userId: z.string().min(1), appId: z.string().min(1), amountInOkrwMinor: UINT, payer: ADDR } },
-    async ({ userId, appId, amountInOkrwMinor, payer }) => {
+  server.registerTool("get_inbound_quote", { description: "Quote OKRW -> in-app asset plus bonus. Show the full JSON to the owner for external EIP-712 signing, then submit the signed envelope as approval.", inputSchema: { userId: z.string().min(1), appId: z.string().min(1), amountInOkrwMinor: UINT, payer: ADDR, callerAgentId: AGENT } },
+    async ({ userId, appId, amountInOkrwMinor, payer, callerAgentId }) => {
       const a = app(appId); if (!a) return err("APP_NOT_REGISTERED", appId);
       try {
         const quote = await a.getInboundQuote({ userId, amountInOkrwMinor: BigInt(amountInOkrwMinor), now: now() });
-        return ok({ quote, consentPayload: coordinator.buildInboundConsentPayload(quote, payer as `0x${string}`), approval: { actionType: "payment", recipient: quote.appPoolAddress } });
+        return ok({ quote: coordinator.buildInboundConsentPayload(quote, payer as `0x${string}`).quote, approvalRequest: { callerAgentId, recipient: quote.appPoolAddress, payer } });
       } catch (e) { return err("QUOTE_FAILED", (e as Error).message); }
     });
 
-  const common = { appId: z.string().min(1), quoteId: z.string().min(1), idempotencyKey: z.string().min(1), callerAgentId: z.string().min(1), approvalToken: TOKEN.optional(), selfApprove: z.boolean().optional() };
+  const common = { appId: z.string().min(1), quoteId: z.string().min(1), idempotencyKey: z.string().min(1), callerAgentId: AGENT, approval: APPROVAL.optional(), selfApprove: z.boolean().optional() };
 
-  server.registerTool("request_outbound_conversion", { description: "Execute an outbound conversion. Requires a one-time approvalToken signed by the OWNER; the server never self-approves.", inputSchema: { ...common, recipient: ADDR } },
+  server.registerTool("request_outbound_conversion", { description: "Execute an outbound conversion with a v1 EIP-712 OwnerApproval signed by the owner.", inputSchema: { ...common, recipient: ADDR } },
     async (i) => {
-      const deny = screenApproval(i.selfApprove, i.approvalToken); if (deny) return deny;
-      const r = await coordinator.convert({ appId: i.appId, quoteId: i.quoteId, recipient: i.recipient as `0x${string}`, idempotencyKey: i.idempotencyKey, callerAgentId: i.callerAgentId, approvalToken: i.approvalToken as unknown as OneTimeApprovalToken | undefined, now: now() });
+      const deny = screenApproval(i.selfApprove, i.approval); if (deny) return deny;
+      const r = await coordinator.convert({ appId: i.appId, quoteId: i.quoteId, recipient: i.recipient as `0x${string}`, idempotencyKey: i.idempotencyKey, callerAgentId: i.callerAgentId, approvalToken: i.approval as OwnerApprovalEnvelope | undefined, now: now() });
       if (r.ok) return ok({ result: r });
       const code = errorCode(r.error);
-      let consentPayload: unknown;
-      if (code === "REQUIRE_OWNER_APPROVAL") { const q = await app(i.appId)?.getQuoteById?.(i.quoteId); if (q) consentPayload = coordinator.buildConsentPayload(q, i.recipient as `0x${string}`); }
-      return err(code, r.error, { consentPayload, result: r });
+      return err(code, r.error, { result: r });
     });
 
-  server.registerTool("request_inbound_conversion", { description: "Execute an inbound conversion (OKRW -> in-app). Requires an owner-signed one-time approvalToken.", inputSchema: { ...common, payer: ADDR } },
+  server.registerTool("request_inbound_conversion", { description: "Execute an inbound conversion with a v1 EIP-712 OwnerApproval signed by the owner.", inputSchema: { ...common, payer: ADDR } },
     async (i) => {
-      const deny = screenApproval(i.selfApprove, i.approvalToken); if (deny) return deny;
-      const r = await coordinator.convertInbound({ appId: i.appId, quoteId: i.quoteId, payer: i.payer as `0x${string}`, idempotencyKey: i.idempotencyKey, callerAgentId: i.callerAgentId, approvalToken: i.approvalToken as unknown as OneTimeApprovalToken | undefined, now: now() });
+      const deny = screenApproval(i.selfApprove, i.approval); if (deny) return deny;
+      const r = await coordinator.convertInbound({ appId: i.appId, quoteId: i.quoteId, payer: i.payer as `0x${string}`, idempotencyKey: i.idempotencyKey, callerAgentId: i.callerAgentId, approvalToken: i.approval as OwnerApprovalEnvelope | undefined, now: now() });
       if (r.ok) return ok({ result: r });
       const code = errorCode(r.error);
-      let consentPayload: unknown;
-      if (code === "REQUIRE_OWNER_APPROVAL") { const q = await app(i.appId)?.getInboundQuoteById?.(i.quoteId); if (q) consentPayload = coordinator.buildInboundConsentPayload(q, i.payer as `0x${string}`); }
-      return err(code, r.error, { consentPayload, result: r });
+      return err(code, r.error, { result: r });
     });
 
   server.registerTool("reconcile_conversion", { description: "Reconcile a conversion whose settlement/credit outcome was unknown.", inputSchema: { idempotencyKey: z.string().min(1), direction: z.enum(["outbound", "inbound"]) } },

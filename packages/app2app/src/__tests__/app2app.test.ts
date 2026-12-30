@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import { generateKeyPairSync } from "node:crypto";
-import { sha256Hex, type AppCapabilityManifest, type OneTimeApprovalToken } from "@mobile-web3/shared";
+import { sha256Hex, type AppCapabilityManifest } from "@mobile-web3/shared";
 import { App2AppRouter, ManifestRegistry, ReceiptIssuer, validateManifest, verifyReceipt, type PolicyEvaluator } from "../index.js";
+import { ownerPolicy } from "./approval-fixture.js";
 
 const pem = generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "pem" }).toString();
 
@@ -18,10 +19,6 @@ function manifest(over: Partial<AppCapabilityManifest> = {}): AppCapabilityManif
     ],
     ...over,
   };
-}
-
-function token(actionType: OneTimeApprovalToken["actionType"], recipient: string, payload: unknown, over: Partial<OneTimeApprovalToken> = {}): OneTimeApprovalToken {
-  return { version: "1", tokenId: "t1", nonce: "n-" + Math.random(), actionType, recipient, payloadHash: sha256Hex(payload), scope: "x", issuedAt: Date.now(), expiresAt: Date.now() + 60_000, issuerPublicKeyPem: pem, signature: "sig", ...over };
 }
 
 const base = { appId: "org.example.notes", callerAgentId: "agent-1", recipient: "bob" };
@@ -124,24 +121,36 @@ describe("router", () => {
     expect(fb).not.toHaveBeenCalled();
   });
   it("requires owner approval for high-risk actions and binds nonce in receipt", async () => {
-    const router = new App2AppRouter();
+    const { owner, policy } = ownerPolicy();
+    const router = new App2AppRouter({ policy });
     const h = vi.fn(async () => ({ shared: true }));
     router.registerApp(manifest(), { "note.share": h });
     const payload = { noteId: "n1" };
     const denied = await router.invoke({ ...base, action: "note.share", payload });
     expect(denied.ok).toBe(false);
-    expect(denied.error).toMatch(/APPROVAL_REQUIRED/);
-    const tk = token("send", "bob", payload);
+    expect(denied.error).toMatch(/REQUIRE_OWNER_APPROVAL/);
+    const consent = { ...base, action: "note.share", actionType: "send" as const, payload, ttlSeconds: 60 };
+    const tk = await owner.issueOneTimeApproval(consent);
     const ok = await router.invoke({ ...base, action: "note.share", payload, approvalToken: tk });
     expect(ok.ok).toBe(true);
-    expect(ok.receipt!.approvalNonce).toBe(tk.nonce);
+    expect(ok.receipt!.approvalNonce).toBe(tk.message.nonce);
     const replay = await router.invoke({ ...base, action: "note.share", payload, approvalToken: tk });
-    expect(replay.error).toMatch(/TOKEN_REPLAY/);
-    const wrongRecipient = await router.invoke({ ...base, action: "note.share", payload, approvalToken: token("send", "eve", payload) });
-    expect(wrongRecipient.ok).toBe(false);
-    const expired = await router.invoke({ ...base, action: "note.share", payload, approvalToken: token("send", "bob", payload, { expiresAt: 1 }) });
-    expect(expired.error).toMatch(/TOKEN_EXPIRED/);
+    expect(replay.error).toMatch(/DENY_APPROVAL_REPLAYED/);
+    const wrongRecipient = await router.invoke({ ...base, action: "note.share", payload, approvalToken: await owner.issueOneTimeApproval({ ...consent, recipient: "eve" }) });
+    expect(wrongRecipient).toMatchObject({ ok: false, error: expect.stringMatching(/DENY_APPROVAL_PAYLOAD_MISMATCH/) });
+    const expired = await router.invoke({ ...base, action: "note.share", payload, approvalToken: await owner.issueOneTimeApproval({ ...consent, now: 1_000 }) });
+    expect(expired.error).toMatch(/DENY_APPROVAL_EXPIRED/);
     expect(h).toHaveBeenCalledTimes(1);
+  });
+  it("default policy denies high-risk actions even with a correctly signed approval", async () => {
+    const { owner } = ownerPolicy();
+    const router = new App2AppRouter();
+    const h = vi.fn(async () => 1);
+    router.registerApp(manifest(), { "note.share": h });
+    const req = { ...base, action: "note.share", payload: { noteId: "n1" } };
+    const approvalToken = await owner.issueOneTimeApproval({ ...req, actionType: "send", ttlSeconds: 60 });
+    expect(await router.invoke({ ...req, approvalToken })).toMatchObject({ ok: false, error: expect.stringMatching(/APPROVAL_VERIFIER_NOT_CONFIGURED/) });
+    expect(h).not.toHaveBeenCalled();
   });
   it("requires approval on fallback for inferred payment actions", async () => {
     const router = new App2AppRouter();

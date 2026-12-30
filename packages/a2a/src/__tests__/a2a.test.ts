@@ -1,34 +1,61 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sign } from "node:crypto";
-import type { OneTimeApprovalToken } from "@mobile-web3/shared";
+import { agentIdHash, buildApp2AppDomain, signOwnerApproval, type DomainParams, type OwnerApprovalEnvelope, type OwnerApprovalMessage } from "@mobile-web3/protocol";
+import { canonicalJson } from "@mobile-web3/shared";
+import { zeroAddress } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import {
   A2AConversionClient, A2AConversionServer, APP2APP_PROTOCOL_ID, APP2APP_SPEC_URL, ENVELOPE_KEY, ReplayGuard, SKILL_CONVERT, SKILL_QUOTE,
-  approvalTokenSigningBytes, buildConversionAgentCard, generateAgentKeyPair, signEnvelope, verifyEnvelopeSignature, type AgentKeyPair,
+  buildConversionAgentCard, generateAgentKeyPair, signEnvelope, verifyEnvelopeSignature, type AgentKeyPair, type ConversionInput,
 } from "../index.js";
 
 const SERVER_ID = "agent:conversion";
 const CLIENT_ID = "agent:wallet";
 const clientKeys = generateAgentKeyPair();
 const serverKeys = generateAgentKeyPair();
-const userAuthority = generateAgentKeyPair();
+const ownerKey = generatePrivateKey();
+const ownerAddress = privateKeyToAccount(ownerKey).address;
+const deployment = { chainId: 31337, verifyingContract: "0x000000000000000000000000000000000000a221" } as const;
+const recipient = "0x0000000000000000000000000000000000000001";
 
 let seq = 0;
-function issue(keys: AgentKeyPair, over: Partial<OneTimeApprovalToken> = {}): OneTimeApprovalToken {
-  const now = Date.now();
-  const t: OneTimeApprovalToken = {
-    version: "1", tokenId: `t${++seq}`, nonce: `n${seq}`, actionType: "app2app" as any, recipient: SERVER_ID,
-    payloadHash: "h", scope: "convert", issuedAt: now, expiresAt: now + 60_000,
-    issuerPublicKeyPem: keys.publicKeyPem, signature: "", ...over,
+function issue(appId = "demo", amount = "10", options: {
+  deployment?: Omit<DomainParams, "partnerId">;
+  privateKey?: typeof ownerKey;
+  message?: Partial<OwnerApprovalMessage>;
+} = {}) {
+  const domain = buildApp2AppDomain({ ...(options.deployment ?? deployment), partnerId: appId });
+  const privateKey = options.privateKey ?? ownerKey;
+  return signOwnerApproval({ privateKey, domain, message: {
+    conversionId: agentIdHash(SERVER_ID), quoteHash: agentIdHash(`${appId}:${amount}`), partnerIdHash: domain.salt,
+    owner: privateKeyToAccount(privateKey).address, agent: zeroAddress, agentIdHash: agentIdHash(CLIENT_ID),
+    direction: 0, amountIn: amount, amountOut: amount, recipient, nonce: String(++seq),
+    deadline: Math.floor(Date.now() / 1000) + 60, ...options.message,
+  } });
+}
+
+function issueLegacy(keys: AgentKeyPair): OwnerApprovalEnvelope {
+  const issuedAt = Date.now();
+  const body = {
+    version: "1", tokenId: "legacy", nonce: "legacy", actionType: "app2app", recipient: SERVER_ID,
+    payloadHash: "h", scope: "convert", issuedAt, expiresAt: issuedAt + 60_000, issuerPublicKeyPem: keys.publicKeyPem,
   };
-  t.signature = sign(null, approvalTokenSigningBytes(t), keys.privateKeyPem).toString("base64");
-  return t;
+  return { ...body, signature: sign(null, Buffer.from(canonicalJson(body)), keys.privateKeyPem).toString("base64") } as unknown as OwnerApprovalEnvelope;
+}
+
+function verifyBinding(token: OwnerApprovalEnvelope, input: ConversionInput, senderAgentId: string): boolean {
+  const message = token.message;
+  return senderAgentId === CLIENT_ID && message.conversionId === agentIdHash(SERVER_ID) && message.recipient === recipient
+    && message.quoteHash === agentIdHash(`${input.appId}:${input.amount}`) && message.direction === 0
+    && message.amountIn === input.amount && message.amountOut === (input.okrwAmount ?? input.amount);
 }
 
 async function start(extra: Partial<ConstructorParameters<typeof A2AConversionServer>[0]> = {}) {
   const s = new A2AConversionServer({
     agentId: SERVER_ID, keyPair: serverKeys, maxOkrwPerConversion: "50000",
     trustedSenders: { [CLIENT_ID]: clientKeys.publicKeyPem },
-    trustedApprovalAuthorityPublicKeyPem: userAuthority.publicKeyPem,
+    trustedOwnerAddress: ownerAddress,
+    handlers: { verifyApproval: verifyBinding },
     ...extra,
   });
   const url = await s.listen();
@@ -90,11 +117,13 @@ describe("A2A conversion agent over real @a2a-js/sdk transport", () => {
   });
 
   it("SendMessage convert with a trusted user approval", async () => {
-    const r = await client.convert(SERVER_ID, { appId: "demo", amount: "2000", approvalToken: issue(userAuthority) });
+    const approvalToken = await issue("demo", "2000");
+    const r = await client.convert(SERVER_ID, { appId: "demo", amount: "2000", approvalToken });
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.task.state).toBe("completed");
       expect((r.task.result as any).receipt).toEqual({ status: "simulated" });
+      expect(r.task.result).toMatchObject({ approvalNonce: approvalToken.message.nonce });
     }
   });
 
@@ -111,62 +140,133 @@ describe("A2A conversion agent over real @a2a-js/sdk transport", () => {
   });
 
   it("rejects requests above the per-request limit", async () => {
-    const r = await client.convert(SERVER_ID, { appId: "demo", amount: "50001", approvalToken: issue(userAuthority) });
+    const r = await client.convert(SERVER_ID, { appId: "demo", amount: "50001", approvalToken: await issue("demo", "50001") });
     expect(!r.ok && r.error.code).toBe("spending-limit-exceeded");
     expect(!r.ok && r.task?.state).toBe("failed");
     const q = await client.quote(SERVER_ID, { appId: "demo", amount: "1", okrwAmount: "60000" });
     expect(!q.ok && q.error.code).toBe("spending-limit-exceeded");
+    for (const message of [{ amountOut: "50001" }, { direction: 1 as const, amountIn: "50001" }]) {
+      const r = await client.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken: await issue("demo", "10", { message }) });
+      expect(!r.ok && r.error.code).toBe("spending-limit-exceeded");
+    }
   });
 
   it("enforces the cumulative window cap so split requests cannot bypass it", async () => {
     const { s, c } = await start({ maxOkrwPerConversion: "1000", maxOkrwPerWindow: "2500", windowMs: 60_000 });
     extraServers.push(s);
     for (let i = 0; i < 5; i++) {
-      const r = await c.convert(SERVER_ID, { appId: "demo", amount: "500", approvalToken: issue(userAuthority) });
+      const r = await c.convert(SERVER_ID, { appId: "demo", amount: "500", approvalToken: await issue("demo", "500") });
       expect(r.ok).toBe(true);
     }
-    const over = await c.convert(SERVER_ID, { appId: "demo", amount: "1", approvalToken: issue(userAuthority) });
+    const over = await c.convert(SERVER_ID, { appId: "demo", amount: "1", approvalToken: await issue("demo", "1") });
     expect(!over.ok && over.error.code).toBe("window-limit-exceeded");
     expect(s.spentInWindow(CLIENT_ID)).toBe(2500n);
     // Default cap = 3x per-request limit.
     const d = await start({ maxOkrwPerConversion: "100" });
     extraServers.push(d.s);
-    for (let i = 0; i < 3; i++) expect((await d.c.convert(SERVER_ID, { appId: "a", amount: "100", approvalToken: issue(userAuthority) })).ok).toBe(true);
-    const r4 = await d.c.convert(SERVER_ID, { appId: "a", amount: "1", approvalToken: issue(userAuthority) });
+    for (let i = 0; i < 3; i++) expect((await d.c.convert(SERVER_ID, { appId: "a", amount: "100", approvalToken: await issue("a", "100") })).ok).toBe(true);
+    const r4 = await d.c.convert(SERVER_ID, { appId: "a", amount: "1", approvalToken: await issue("a", "1") });
     expect(!r4.ok && r4.error.code).toBe("window-limit-exceeded");
   });
 
   it("forbids self-approval by the calling agent or the server agent", async () => {
-    const bySender = await client.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken: issue(clientKeys) });
-    expect(!bySender.ok && bySender.error.code).toBe("self-approval-forbidden");
-    const byServer = await client.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken: issue(serverKeys) });
-    expect(!byServer.ok && byServer.error.code).toBe("self-approval-forbidden");
-    // Even with a permissive custom verifier, self-approval is rejected.
-    const p = await start({ trustedApprovalAuthorityPublicKeyPem: undefined, handlers: { verifyApproval: () => true } });
-    extraServers.push(p.s);
-    const r = await p.c.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken: issue(clientKeys) });
-    expect(!r.ok && r.error.code).toBe("self-approval-forbidden");
+    const verifyApproval = vi.fn(() => true);
+    const { s, c } = await start({ handlers: { verifyApproval } });
+    extraServers.push(s);
+    for (const keys of [clientKeys, serverKeys]) {
+      const r = await c.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken: issueLegacy(keys) });
+      expect(!r.ok && r.error.code).toBe("approval-invalid");
+    }
+    const token = await issue();
+    const agentSigned = { ...token, scheme: "ed25519" as const, signature: `0x${sign(null, Buffer.from(canonicalJson(token.message)), clientKeys.privateKeyPem).toString("hex")}` as const };
+    const r = await c.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken: agentSigned });
+    expect(!r.ok && r.error.code).toBe("approval-invalid");
+    expect(verifyApproval).not.toHaveBeenCalled();
   });
 
-  it("rejects untrusted approval issuers and forged approval signatures", async () => {
-    const rogue = generateAgentKeyPair();
-    const r = await client.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken: issue(rogue) });
+  it("rejects untrusted owners and forged signatures before any custom verifier", async () => {
+    const verifyApproval = vi.fn(() => true);
+    const { s, c } = await start({ handlers: { verifyApproval } });
+    extraServers.push(s);
+    const rogue = await issue("demo", "10", { privateKey: generatePrivateKey() });
+    const r = await c.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken: rogue });
     expect(!r.ok && r.error.code).toBe("approval-untrusted-issuer");
-    const forged = { ...issue(userAuthority), scope: "tampered" };
-    const f = await client.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken: forged });
+    const legitimate = await issue();
+    const forged = { ...legitimate, message: { ...legitimate.message, amountOut: "11" } };
+    const f = await c.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken: forged });
     expect(!f.ok && f.error.code).toBe("approval-invalid");
+    const impersonated = { ...rogue, message: { ...rogue.message, owner: ownerAddress } };
+    const i = await c.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken: impersonated });
+    expect(!i.ok && i.error.code).toBe("approval-invalid");
+    expect(verifyApproval).not.toHaveBeenCalled();
+  });
+
+  it("checks the configured chain, contract, app salt, deadline and authenticated sender", async () => {
+    const approvalDeployment = { chainId: 1, verifyingContract: recipient } as const;
+    const verifyApproval = vi.fn(verifyBinding);
+    const { s, c } = await start({ approvalDeployment, handlers: { verifyApproval } });
+    extraServers.push(s);
+    const cases = [
+      [await issue("demo", "10", { deployment: { ...approvalDeployment, chainId: 2 } }), "approval-domain-mismatch"],
+      [await issue("demo", "10", { deployment: { ...deployment, chainId: 1 } }), "approval-domain-mismatch"],
+      [await issue("wrong-app", "10", { deployment: approvalDeployment }), "approval-domain-mismatch"],
+      [await issue("demo", "10", { deployment: approvalDeployment, message: { deadline: 1 } }), "approval-expired"],
+      [await issue("demo", "10", { deployment: approvalDeployment, message: { agentIdHash: agentIdHash("other-agent") } }), "approval-invalid"],
+    ] as const;
+    for (const [approvalToken, code] of cases) {
+      const r = await c.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken });
+      expect(!r.ok && r.error.code).toBe(code);
+    }
+    expect(verifyApproval).not.toHaveBeenCalled();
+    const approvalToken = await issue("demo", "10", { deployment: approvalDeployment });
+    expect((await c.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken })).ok).toBe(true);
+    expect(verifyApproval).toHaveBeenCalledExactlyOnceWith(approvalToken, { appId: "demo", amount: "10", approvalToken }, CLIENT_ID);
+  });
+
+  it("rejects request binding mismatches without charging spend or burning the approval", async () => {
+    const approvalToken = await issue();
+    const before = server.spentInWindow(CLIENT_ID);
+    const wrong = await client.convert(SERVER_ID, { appId: "demo", amount: "11", approvalToken });
+    expect(!wrong.ok && wrong.error.code).toBe("approval-invalid");
+    expect(server.spentInWindow(CLIENT_ID)).toBe(before);
+    expect((await client.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken })).ok).toBe(true);
+  });
+
+  it("rejects concurrent and later reuse of an approval under fresh transport nonces", async () => {
+    const verifyApproval = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return true;
+    });
+    const convert = vi.fn(() => ({ status: "done" }));
+    const { s, c } = await start({ handlers: { verifyApproval, convert } });
+    extraServers.push(s);
+    const approvalToken = await issue();
+    const input = { appId: "demo", amount: "10", approvalToken };
+    const results = await Promise.all([c.convert(SERVER_ID, input), c.convert(SERVER_ID, input)]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.find((r) => !r.ok)?.error.code).toBe("approval-replayed");
+    const padded = { ...approvalToken, message: { ...approvalToken.message, nonce: `0${approvalToken.message.nonce}` } };
+    const replay = await c.convert(SERVER_ID, { ...input, approvalToken: padded });
+    expect(!replay.ok && replay.error.code).toBe("approval-replayed");
+    expect(verifyApproval).toHaveBeenCalledTimes(1);
+    expect(convert).toHaveBeenCalledTimes(1);
+    expect(s.spentInWindow(CLIENT_ID)).toBe(10n);
   });
 
   it("fails closed without approval token or verifier", async () => {
     const r = await client.convert(SERVER_ID, { appId: "demo", amount: "10" });
     expect(!r.ok && r.error.code).toBe("approval-required");
-    const n = await start({ trustedApprovalAuthorityPublicKeyPem: undefined });
-    extraServers.push(n.s);
-    const r2 = await n.c.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken: issue(userAuthority) });
-    expect(!r2.ok && r2.error.code).toBe("approval-verifier-not-configured");
+    const verifyApproval = vi.fn(() => true);
+    for (const options of [{ trustedOwnerAddress: undefined, handlers: { verifyApproval } }, { handlers: {} }]) {
+      const n = await start(options);
+      extraServers.push(n.s);
+      const r2 = await n.c.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken: await issue() });
+      expect(!r2.ok && r2.error.code).toBe("approval-verifier-not-configured");
+    }
+    expect(verifyApproval).not.toHaveBeenCalled();
     const v = await start({ handlers: { verifyApproval: () => { throw new Error("boom"); } } });
     extraServers.push(v.s);
-    const r3 = await v.c.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken: issue(userAuthority) });
+    const r3 = await v.c.convert(SERVER_ID, { appId: "demo", amount: "10", approvalToken: await issue() });
     expect(!r3.ok && r3.error.code).toBe("approval-invalid");
   });
 

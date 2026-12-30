@@ -34,7 +34,7 @@ The iOS demo shown above has a separate setup that requires an Apple silicon Mac
 ## Why
 
 - **A request is not permission.** A prompt-injected or faulty agent can ask for a conversion, but it cannot sign the owner's approval.
-- **Each approval covers one exact quote.** The app, amounts, rate, recipient and expiry are signed together with Ed25519. Changed, reused or expired approvals are refused, and spending limits still apply.
+- **Each approval covers one exact quote.** The owner signs a v1 EIP-712 `OwnerApproval` that binds the app, amounts, rate, recipient and expiry. Changed, reused or expired approvals are refused, and spending limits still apply.
 - **Users get a way out and a way in.** Points can become OKRW, a KRW stablecoin, and OKRW can become points.
 - **Issuers get inflow as well as redemptions.** Inbound conversions bring OKRW into the issuer's pool. Bonus points can only be spent in the app, so they cannot be cashed out.
 
@@ -60,14 +60,14 @@ pnpm conformance -- --self-test
 **Current maturity: prototype, not production-ready**
 
 - **Settlement has run on local chains and Maroo testnet only.** `OkrwConversionPool` is [deployed and verified on Maroo testnet](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), where the end-to-end and level 1 conformance runs passed. See the [deployment record](./docs/deployments/maroo-testnet.md). Demos still use Anvil or the in-memory Maroo simulator by default.
-- **The existing packages predate v1.** They sign approvals with Ed25519, while v1 defines EIP-712 approvals. See the [package mapping](./docs/architecture.md#12-app2app-protocol-v1-mapping).
+- **One owner approval format.** The SDK, MCP server and A2A binding use the v1 EIP-712 `OwnerApproval` envelope and reject legacy Ed25519 owner approvals. Ed25519 is still used for partner receipt signatures and A2A/MeshKit transport, not owner approval. See the [package mapping](./docs/architecture.md#12-app2app-protocol-v1-mapping).
 - **x402 v2 is a demo.** The native payment flow is separate from owner approval and does not implement the full x402 specification.
 - **ERC-8004 is optional.** [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004) is a draft Ethereum standard, and the protocol does not depend on it.
 - **No external audit.** Neither the protocol nor the contracts have been externally audited. Do not use them on mainnet or with real funds. Passing the conformance suite is not a security audit.
 
 ## Owner-approved MCP server
 
-`mobile-web3-mcp` lets an MCP host check balances, get quotes and request conversions. You give it only the owner's **public** key. The owner signs each quote outside the server with `mobile-web3-owner-signer`:
+`mobile-web3-mcp` lets an MCP host check balances, get quotes and request conversions. Give it the owner's **EVM address**, not a signing key. The owner signs each quote outside the server with `mobile-web3-owner-signer`:
 
 1. The agent requests a quote.
 2. The owner reads the quote summary and signs it with the private key.

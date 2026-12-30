@@ -10,7 +10,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { OKRW_CONVERSION_POOL_ABI, OkrwConversionPoolClient, conversionIdFromKey, ONE_OKRW_WEI } from "../index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const artifact = resolve(here, "../../../../contracts/out/OkrwConversionPool.sol/OkrwConversionPool.json");
+const artifact = resolve(process.env.FOUNDRY_OUT ?? resolve(here, "../../../../contracts/out"), "OkrwConversionPool.sol/OkrwConversionPool.json");
 const anvilBin = [resolve(homedir(), ".foundry/bin/anvil")].find(existsSync) ?? "anvil";
 // Anvil's publicly documented deterministic dev keys (test-only, hold no real value).
 const KEYS: Hex[] = [

@@ -17,7 +17,7 @@ import { ConversionCoordinator, InMemoryValueApp, ReceiptIssuer, verifyReceipt, 
 import { OKRW_CONVERSION_POOL_ABI, OkrwConversionPoolClient, conversionIdFromKey, ONE_OKRW_WEI } from "@mobile-web3/web3-settlement";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const artifact = resolve(here, "../../../../contracts/out/OkrwConversionPool.sol/OkrwConversionPool.json");
+const artifact = resolve(process.env.FOUNDRY_OUT ?? resolve(here, "../../../../contracts/out"), "OkrwConversionPool.sol/OkrwConversionPool.json");
 const foundryAnvil = resolve(homedir(), ".foundry/bin/anvil");
 const anvilBin = existsSync(foundryAnvil) ? foundryAnvil : "anvil";
 const hasAnvil = existsSync(foundryAnvil) || spawnSync("anvil", ["--version"], { stdio: "ignore" }).status === 0;
@@ -73,7 +73,7 @@ describe.skipIf(!canRun)("ConversionCoordinator × OkrwConversionPool on anvil (
     await new OkrwConversionPoolClient(pc as never, wIssuer as never, pool).fund(1_000n * W);
     poolClient = new OkrwConversionPoolClient(pc as never, wCoord as never, pool);
 
-    authority = new ApprovalAuthority();
+    authority = new ApprovalAuthority(undefined, { chainId: chain.id, verifyingContract: pool });
     const policy = new PolicyEngine({ authority, spendingLimits: { maxPerTxOkrwMinor: 10_000n * W, maxPerPeriodOkrwMinor: 50_000n * W } });
     receiptIssuer = new ReceiptIssuer();
     coordinator = new ConversionCoordinator({
@@ -104,7 +104,7 @@ describe.skipIf(!canRun)("ConversionCoordinator × OkrwConversionPool on anvil (
     const quote = await app.getQuote({ userId: USER, amountIn: 2_500n }); // 25 OKRW
     expect(quote.amountOutOkrwMinor).toBe(25n * W);
     const payload = coordinator.buildConsentPayload(quote, recipient);
-    const token = authority.issueOneTimeApproval({ actionType: "payment", recipient, payload, scope: "outbound", ttlSeconds: 120 });
+    const token = await authority.issueOneTimeApproval({ actionType: "payment", action: "value.convert", callerAgentId: "owner", recipient, payload, ttlSeconds: 120 });
     const idem = key("out");
     const r = await coordinator.convert({ appId: app.manifest.appId, quoteId: quote.quoteId, recipient, callerAgentId: "owner", idempotencyKey: idem, approvalToken: token });
     expect(r.ok, JSON.stringify(r, (_k, v) => (typeof v === "bigint" ? v.toString() : v))).toBe(true);
@@ -127,7 +127,7 @@ describe.skipIf(!canRun)("ConversionCoordinator × OkrwConversionPool on anvil (
     expect(quote.baseAmountOut).toBe(1_000n);
     expect(quote.bonusAmountOut).toBe(100n);
     const payload = coordinator.buildInboundConsentPayload(quote, payer.address);
-    const token = authority.issueOneTimeApproval({ actionType: "payment", recipient: quote.appPoolAddress, payload, scope: "inbound", ttlSeconds: 120 });
+    const token = await authority.issueOneTimeApproval({ actionType: "payment", action: "value.convert.inbound", callerAgentId: "owner", recipient: quote.appPoolAddress, payload, ttlSeconds: 120 });
     const idem = key("in");
     const r = await coordinator.convertInbound({ appId: app.manifest.appId, quoteId: quote.quoteId, payer: payer.address, callerAgentId: "owner", idempotencyKey: idem, approvalToken: token });
     expect(r.ok, JSON.stringify(r, (_k, v) => (typeof v === "bigint" ? v.toString() : v))).toBe(true);
@@ -150,7 +150,7 @@ describe.skipIf(!canRun)("ConversionCoordinator × OkrwConversionPool on anvil (
     const balBefore = await app.getBalance(USER);
     const quote = await app.getInboundQuote({ userId: USER, amountInOkrwMinor: 7n * W });
     const payload = coordinator.buildInboundConsentPayload(quote, payer.address);
-    const token = authority.issueOneTimeApproval({ actionType: "payment", recipient: quote.appPoolAddress, payload, scope: "inbound-fail", ttlSeconds: 120 });
+    const token = await authority.issueOneTimeApproval({ actionType: "payment", action: "value.convert.inbound", callerAgentId: "owner", recipient: quote.appPoolAddress, payload, ttlSeconds: 120 });
     app.simulateNextCreditFailure("SIMULATED_APP_CREDIT_OUTAGE");
     const idem = key("in-fail");
     const r = await coordinator.convertInbound({ appId: app.manifest.appId, quoteId: quote.quoteId, payer: payer.address, callerAgentId: "owner", idempotencyKey: idem, approvalToken: token });

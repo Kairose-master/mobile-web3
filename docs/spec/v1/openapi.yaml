@@ -522,6 +522,7 @@ components:
       $ref: ./schemas/conversion-request.schema.json
     OwnerApproval:
       $ref: ./schemas/owner-approval.schema.json
+      description: EIP-712 signature from the owner authorizing one conversion. Legacy Ed25519 approvals are not accepted.
     DelegationMandate:
       $ref: ./schemas/delegation-mandate.schema.json
     Revocation:

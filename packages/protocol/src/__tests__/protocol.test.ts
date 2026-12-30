@@ -252,7 +252,7 @@ describe("EIP-712", () => {
     expect(await verify({ message: {} })).toMatchObject({ code: "MW3_INVALID_SCHEMA" });
     expect(await verify({ signature: `0x${"00".repeat(65)}` })).toMatchObject({ code: "MW3_INVALID_SIGNATURE" });
     expect(await verify({ scheme: "ed25519", signature: `0x${"00".repeat(64)}` })).toMatchObject({
-      code: "MW3_INVALID_SIGNATURE",
+      code: "MW3_INVALID_SCHEMA",
     });
   });
 

@@ -30,22 +30,46 @@ export interface ContextItem {
   metadata?: Record<string, unknown>;
 }
 
-export interface OneTimeApprovalToken {
+export interface Eip712Domain {
+  name: "MobileWeb3App2App";
   version: "1";
-  tokenId: string;
-  nonce: string;
-  actionType: ActionCategory;
-  recipient: string;
-  payloadHash: string;
-  scope: string;
-  issuedAt: number;
-  expiresAt: number;
-  issuerPublicKeyPem: string;
-  signature: string;
+  chainId: number;
+  verifyingContract: `0x${string}`;
+  salt: `0x${string}`;
 }
+
+export interface OwnerApprovalMessage {
+  conversionId: `0x${string}`;
+  quoteHash: `0x${string}`;
+  partnerIdHash: `0x${string}`;
+  owner: `0x${string}`;
+  agent: `0x${string}`;
+  agentIdHash: `0x${string}`;
+  direction: 0 | 1;
+  amountIn: string;
+  amountOut: string;
+  recipient: `0x${string}`;
+  nonce: string;
+  deadline: number;
+}
+
+export interface OwnerApprovalEnvelope {
+  protocolVersion: "1.0";
+  scheme: "eip712";
+  domain: Eip712Domain;
+  message: OwnerApprovalMessage;
+  signature: `0x${string}`;
+}
+
+/** The SDK's one-time approval is the protocol v1 envelope. */
+export type OneTimeApprovalToken = OwnerApprovalEnvelope;
 
 export interface PolicyEvaluationRequest {
   actionType: ActionCategory;
+  callerAgentId?: string;
+  appId?: string;
+  action?: string;
+  now?: number;
   recipient: string;
   payload: unknown;
   amountOkrwMinor?: bigint;

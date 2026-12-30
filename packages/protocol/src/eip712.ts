@@ -257,13 +257,12 @@ export async function signOwnerApproval(
  * and revoked approvals. Ed25519 approvals are not verified here and are rejected.
  */
 export async function verifyOwnerApproval(
-  envelope: OwnerApprovalEnvelope,
+  envelope: unknown,
   options: VerifyOptions,
 ): Promise<VerificationResult> {
   const schema = validateOwnerApproval(envelope);
   if (!schema.valid) return invalid("MW3_INVALID_SCHEMA", schema.errors.join("; "));
-  const { domain, message, scheme, signature } = envelope;
-  if (scheme !== "eip712") return invalid("MW3_INVALID_SIGNATURE", `Unsupported scheme for EIP-712: ${scheme}`);
+  const { domain, message, signature } = envelope as OwnerApprovalEnvelope;
 
   const domainResult = checkDomain(domain, options);
   if (!domainResult.valid) return domainResult;

@@ -49,6 +49,8 @@
   "dependencies": {
     "@mobile-web3/app2app": "workspace:*",
     "@mobile-web3/policy-ifc": "workspace:*",
+    "@mobile-web3/protocol": "workspace:*",
+    "viem": "^2.58.15",
     "@mobile-web3/shared": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "zod": "^4.6.7"

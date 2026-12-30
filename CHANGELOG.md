@@ -9,7 +9,7 @@ Current state of the 0.1.0 prototype. Nothing has been published to npm or deplo
 ### Added
 
 - App2App conversions in both directions between in-app points and native OKRW, with fictional partner apps and in-memory ledgers.
-- One-time, Ed25519-signed owner approvals bound to the exact quote, with per-transaction and rolling-window limits. Agents cannot approve their own requests.
+- One-time EIP-712 owner approvals bound to the exact quote, with per-transaction and rolling-window limits. Agents cannot approve their own requests.
 - Deterministic information-flow control (IFC) policy that blocks or masks sensitive data before it reaches a model.
 - Conversion coordinator with idempotency and reconciliation of unknown outcomes.
 - Separate bonus balance that cannot be converted out, to prevent round-trip arbitrage.
@@ -26,6 +26,7 @@ Current state of the 0.1.0 prototype. Nothing has been published to npm or deplo
 
 ### Changed
 
+- MCP and the SDK now use the v1 `OwnerApproval` envelope and reject legacy Ed25519 approvals. Configure MCP with `--owner-address` and submit the signed envelope as `approval`. Ed25519 receipt and transport signatures are unchanged.
 - Node.js 22.13 or later is now required, because the x402 store uses `node:sqlite` without a flag.
 
 ### Fixed

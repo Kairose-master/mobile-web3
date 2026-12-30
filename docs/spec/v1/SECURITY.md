@@ -191,7 +191,7 @@ On-chain data cannot be erased. Owners should be told before they first settle o
 | The contract accepts unsigned `settle` calls from its coordinator | See [Compromised relayer or coordinator](#compromised-relayer-or-coordinator) |
 | `OwnerApproval` for inbound conversions is not verified on-chain | The deposit itself is the owner's on-chain act |
 | Smart contract wallets (ERC-1271) are not supported | Owners cannot use multisignature approval |
-| The MCP and A2A packages use Ed25519 formats from before v1 | They do not conform to v1 |
+| MCP and A2A use v1 EIP-712 owner approvals but are not partner HTTP servers | The partner HTTP conformance suite does not certify these transports |
 
 ## Deployment checklist
 

@@ -1,6 +1,6 @@
 # MCP setup and owner approval
 
-`@mobile-web3/mcp-server` lets an AI agent quote and request conversions between in-app points and a KRW stablecoin (OKRW). The agent can only request. A conversion runs only with a single-use approval signed by the owner's private key, and the MCP server never receives that key.
+`@mobile-web3/mcp-server` lets an AI agent quote and request conversions between in-app points and a KRW stablecoin (OKRW). A conversion requires a single-use v1 EIP-712 `OwnerApproval` from the pinned owner address. The server never receives the signing key. Ed25519 receipt and transport signatures do not authorize conversions.
 
 > The bundled server is a **local simulation**: fictional apps, in-memory balances, no real funds. Use `user-demo` as the user ID; it is the only one with a starting balance.
 
@@ -9,7 +9,7 @@
 | Component | Holds | Can do |
 |---|---|---|
 | Agent / MCP host | Nothing secret | Request quotes, submit approvals |
-| `mobile-web3-mcp` | Owner **public** key | Verify approvals, enforce limits, convert |
+| `mobile-web3-mcp` | Owner's EVM address | Verify approvals, enforce limits, convert |
 | `mobile-web3-owner-signer` | Owner **private** key | Sign one quote at a time, run by the owner |
 
 ## Install
@@ -33,50 +33,50 @@ mobile-web3-owner-signer() { node "$MW3/packages/mcp-server/dist/owner-signer-cl
 
 ### Step 1: Generate the owner key
 
-Run this yourself, in your own terminal:
+Run this yourself, outside the agent's control, with a dedicated key for local simulation:
 
 ```bash
-mobile-web3-owner-signer keygen --out ~/.mobile-web3/owner.pem
+mobile-web3-owner-signer keygen --out ~/mw3-local-owner.key
 ```
 
-The private key is saved with `0600` permissions, and an existing file is never overwritten. The last line printed is the public key as single-line base64. Print it again at any time with:
+The private key is saved with `0600` permissions and never printed. An existing file is never overwritten. The command prints only the EVM address to stdout. Print it again with:
 
 ```bash
-mobile-web3-owner-signer pubkey --key ~/.mobile-web3/owner.pem
+mobile-web3-owner-signer address --key ~/mw3-local-owner.key
 ```
 
-Add `--format pem` to either command for PEM output.
+### Step 2: Start the server with only the owner address
 
-### Step 2: Start the server with only the public key
-
-Put the public key in your [host configuration](#host-configuration) in place of `OWNER_PUBLIC_KEY`. The host starts the server for you. To check the setup by hand:
+Put the address in your [host configuration](#host-configuration) in place of `OWNER_ADDRESS`. The host starts the server for you. To check the setup by hand:
 
 ```bash
-mobile-web3-mcp --owner-public-key "$(mobile-web3-owner-signer pubkey --key ~/.mobile-web3/owner.pem)"
+mobile-web3-mcp --owner-address "$(mobile-web3-owner-signer address --key ~/mw3-local-owner.key)"
 ```
 
-It should report on stderr that it is running, without a warning about an ephemeral key. Press Ctrl-C to stop it.
+It should report on stderr that it is running, without a warning about a missing owner address. Press Ctrl-C to stop it.
 
 ### Step 3: Quote, sign, submit
 
 1. **The agent requests a quote.** For example, ask it:
 
-   > Get an outbound quote for 1000 GOLD from `app.starlight.quest` for user `user-demo`, recipient `0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1`. Show me the full JSON result.
+   > Get an outbound quote for 1000 GOLD from `app.starlight.quest` for user `user-demo`, caller agent `agent.demo`, recipient `0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1`. Show me the full JSON result, including `quote` and `approvalRequest`.
 
 2. **You sign it.** Save the JSON as `quote.json` and run:
 
    ```bash
-   mobile-web3-owner-signer sign --key ~/.mobile-web3/owner.pem --quote quote.json
+   mobile-web3-owner-signer sign --key ~/mw3-local-owner.key --quote quote.json
    ```
 
-   You can also pass the JSON itself to `--quote`, or omit `--quote` and pipe or paste it on stdin. On macOS, `pbpaste | mobile-web3-owner-signer sign --key ~/.mobile-web3/owner.pem | pbcopy` signs the clipboard contents.
+   You can also pass the JSON itself to `--quote`, or omit `--quote` and pipe or paste it on stdin.
 
    The summary goes to stderr and the signed approval to stdout:
 
    ```text
-   Owner approval request
-     Direction:   outbound (in-app points -> OKRW)
+   Owner approval request (local simulation)
+     Direction:   outbound
      App:         app.starlight.quest
+     User:        user-demo
+     Agent:       agent.demo
      You give:    1000 GOLD
      You receive: 10 OKRW
      Recipient:   0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1
@@ -86,7 +86,7 @@ It should report on stderr that it is running, without a warning about an epheme
 
    The signer does not ask for confirmation. **Read the summary before you hand the approval over**; if anything is wrong, discard the output and nothing happens.
 
-3. **The agent submits it.** Paste the signed JSON back and ask the agent to call `request_outbound_conversion` (or `request_inbound_conversion`) with that object as `approvalToken`, and the same quote ID and recipient (or payer).
+3. **The agent submits it.** Pass the signed object as `approval` to `request_outbound_conversion` (or `request_inbound_conversion`), with the same `appId`, `quoteId`, `callerAgentId`, recipient (or payer), and an `idempotencyKey` for the conversion.
 
 The approval expires with its quote, 300 seconds after the quote was issued by default. If it expires, request a new quote and sign again.
 
@@ -107,8 +107,8 @@ Open **Settings > Developer > Edit Config**, or edit the file directly ([MCP doc
       "command": "node",
       "args": [
         "/ABSOLUTE/PATH/TO/mobile-web3/packages/mcp-server/dist/cli.js",
-        "--owner-public-key",
-        "OWNER_PUBLIC_KEY"
+        "--owner-address",
+        "OWNER_ADDRESS"
       ]
     }
   }
@@ -124,7 +124,7 @@ Add it from the command line ([Claude Code documentation](https://code.claude.co
 ```bash
 claude mcp add --transport stdio mobile-web3 -- \
   node /ABSOLUTE/PATH/TO/mobile-web3/packages/mcp-server/dist/cli.js \
-  --owner-public-key "OWNER_PUBLIC_KEY"
+  --owner-address "OWNER_ADDRESS"
 ```
 
 Or put this in `.mcp.json` at your project root:
@@ -137,7 +137,7 @@ Or put this in `.mcp.json` at your project root:
       "command": "node",
       "args": ["/ABSOLUTE/PATH/TO/mobile-web3/packages/mcp-server/dist/cli.js"],
       "env": {
-        "MOBILE_WEB3_OWNER_PUBLIC_KEY": "OWNER_PUBLIC_KEY",
+        "MOBILE_WEB3_OWNER_ADDRESS": "OWNER_ADDRESS",
         "MOBILE_WEB3_QUOTE_TTL_SEC": "300"
       }
     }
@@ -159,7 +159,7 @@ Use `.cursor/mcp.json` in a project, or `~/.cursor/mcp.json` for all projects ([
       "command": "node",
       "args": ["/ABSOLUTE/PATH/TO/mobile-web3/packages/mcp-server/dist/cli.js"],
       "env": {
-        "MOBILE_WEB3_OWNER_PUBLIC_KEY": "OWNER_PUBLIC_KEY"
+        "MOBILE_WEB3_OWNER_ADDRESS": "OWNER_ADDRESS"
       }
     }
   }
@@ -175,7 +175,7 @@ Any host that can start a stdio MCP server needs these values. The wrapper key v
   "command": "node",
   "args": ["/ABSOLUTE/PATH/TO/mobile-web3/packages/mcp-server/dist/cli.js"],
   "env": {
-    "MOBILE_WEB3_OWNER_PUBLIC_KEY": "OWNER_PUBLIC_KEY"
+    "MOBILE_WEB3_OWNER_ADDRESS": "OWNER_ADDRESS"
   }
 }
 ```
@@ -186,17 +186,17 @@ stdout carries only MCP messages; logs and warnings go to stderr.
 
 | Flag | Environment variable | Value |
 |---|---|---|
-| `--owner-public-key` | `MOBILE_WEB3_OWNER_PUBLIC_KEY` | Ed25519 public key, SPKI PEM or base64 SPKI |
-| `--owner-public-key-file` | `MOBILE_WEB3_OWNER_PUBLIC_KEY_FILE` | Path to a file containing that key |
+| `--owner-address` | `MOBILE_WEB3_OWNER_ADDRESS` | Owner's nonzero `0x`-prefixed 20-byte EVM address |
+| `--owner-address-file` | `MOBILE_WEB3_OWNER_ADDRESS_FILE` | Path to a file containing that address, not a private key |
 | `--quote-ttl-sec` | `MOBILE_WEB3_QUOTE_TTL_SEC` | Quote lifetime, 1 to 3600 seconds (default 300) |
 
-Flags take precedence over environment variables. Set the key or the key file, not both. Use absolute paths, because hosts may start the server in any directory. The server exits with an error if a key is invalid or is a private key.
+Flags take precedence over environment variables. Set the address or address file, not both. Use absolute paths, because hosts may start the server in any directory. Remove legacy `MOBILE_WEB3_OWNER_PUBLIC_KEY[_FILE]` settings when migrating: the server rejects legacy configuration and approvals.
 
-Without an owner key the server still starts, with a warning. Quotes work, but no one can sign for its ephemeral key, so every conversion is refused.
+Without an owner address, the server starts with a warning and serves quotes, but refuses all conversions.
 
 ## Security
 
-An approval is bound to the exact quote, amounts, recipient and expiry, and works once. The server compares it with its own copy of the quote, so an altered quote produces an unusable approval. Per-transaction and rolling 24-hour limits apply even to approved conversions.
+An approval is bound to the exact quote, amounts, agent ID, recipient and expiry, and works once. Inbound approvals also bind the payer. The coordinator compares the approval with its stored quote. Per-transaction and rolling 24-hour limits still apply.
 
 ### Protecting the private key
 
@@ -211,11 +211,11 @@ The separation holds only if the agent cannot read the key file or run the signe
 
 | Error | Meaning |
 |---|---|
-| `REQUIRE_OWNER_APPROVAL` | No `approvalToken` was submitted. Sign the quote and retry. |
-| `DENY_APPROVAL_UNTRUSTED_ISSUER` | Signed with a key other than the configured one. Compare it with the `pubkey` output. |
+| `REQUIRE_OWNER_APPROVAL` | No `approval` was submitted. Sign the quote and retry. |
+| `DENY_APPROVAL_UNTRUSTED_ISSUER` | Signed by an address other than the configured owner. Compare it with the `address` output. |
 | `DENY_APPROVAL_BAD_SIGNATURE` | The approval JSON was changed or truncated. |
 | `DENY_APPROVAL_PAYLOAD_MISMATCH`, `DENY_APPROVAL_RECIPIENT_MISMATCH` | The approval belongs to a different quote or recipient. |
 | `DENY_APPROVAL_REPLAYED`, `QUOTE_ALREADY_USED` | Already used. Request a new quote. |
 | `QUOTE_EXPIRED`, `DENY_APPROVAL_EXPIRED` | Too late. Request a new quote or raise the TTL. |
-| `DENY_APPROVAL_NOT_YET_VALID` | The signer's clock is ahead of the server's. Synchronize both. |
+| `DENY_APPROVAL_DOMAIN_MISMATCH` | The approval targets a different chain, verifier or partner. |
 | `DENY_PER_TX_LIMIT`, `DENY_PER_PERIOD_LIMIT` | Over a spending limit; approval does not override it. |

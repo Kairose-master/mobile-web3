@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { runOwnerSigner } from "./owner-signer.js";
 
 /** Standalone owner-side signer. Run it yourself, outside the MCP host; it is the only process that reads the private key. */
-process.exitCode = runOwnerSigner(process.argv.slice(2), {
+process.exitCode = await runOwnerSigner(process.argv.slice(2), {
   stdout: (s) => { process.stdout.write(s); },
   stderr: (s) => { process.stderr.write(s); },
   readStdin: () => {

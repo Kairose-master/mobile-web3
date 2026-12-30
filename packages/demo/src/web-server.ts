@@ -86,7 +86,7 @@ const EN: Array<[string, string]> = [
   ["실패 시뮬레이션 (자동 보상/환불 테스트)", "Simulate failure (auto compensation/refund test)"],
   [">견적 받기<", ">Get quote<"],
   ["소유자 1회용 동의 확인", "Owner one-time consent"],
-  ["Ed25519 서명 · 앱/금액/환율/수신자에 바인딩 · 1회만 사용 가능", "Ed25519 signed · bound to app/amount/rate/recipient · single use"],
+  ["EIP-712 서명 · 앱/금액/환율/수신자에 바인딩 · 1회만 사용 가능", "EIP-712 signed · bound to app/amount/rate/recipient · single use"],
   [">동의 및 전환 실행<", ">Approve and convert<"],
   ["<h2>앱 내 사용</h2>", "<h2>In-app spend</h2>"],
   ["사용 금액 (선택한 앱 단위)", "Spend amount (selected app units)"],
@@ -215,11 +215,11 @@ export function createDemoServer(runtime: DemoRuntime, opts: DemoServerOptions =
         const quoteId = String(body.quoteId ?? "");
         const p = runtime.getPending(quoteId);
         if (!p) return json(res, 404, { ok: false, error: "QUOTE_NOT_FOUND" });
-        // Owner pressed "동의 및 전환 실행": issue the Ed25519 one-time consent bound to this exact quote.
-        const token = body.approve === false ? undefined : runtime.approve(quoteId);
+        // The owner accepted this exact quote; issue a one-time EIP-712 approval.
+        const token = body.approve === false ? undefined : await runtime.approve(quoteId);
         const simulateFailure = body.simulateFailure === true;
         const r = p.direction === "inbound" ? await runtime.convertInbound(quoteId, token, { simulateFailure }) : await runtime.convertOutbound(quoteId, token, { simulateFailure });
-        return json(res, 200, { direction: p.direction, approvalNonce: token?.nonce, ...r, state: await runtime.getState() });
+        return json(res, 200, { direction: p.direction, approvalNonce: token?.message.nonce, ...r, state: await runtime.getState() });
       }
       if (path === "/api/spend") {
         const appId = String(body.appId ?? "");
@@ -306,7 +306,7 @@ label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}select,inp
 <button class="btn" id="quote">견적 받기</button>
 </div>
 <div class="card consent hide" id="consent" style="margin-top:10px">
-<b>소유자 1회용 동의 확인</b><div class="mut">Ed25519 서명 · 앱/금액/환율/수신자에 바인딩 · 1회만 사용 가능</div>
+<b>소유자 1회용 동의 확인</b><div class="mut">EIP-712 서명 · 앱/금액/환율/수신자에 바인딩 · 1회만 사용 가능</div>
 <div id="qrows" style="margin-top:6px"></div>
 <button class="btn go" id="go">동의 및 전환 실행</button>
 </div>

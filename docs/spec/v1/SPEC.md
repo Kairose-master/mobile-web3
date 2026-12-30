@@ -63,7 +63,7 @@ This section is informative and describes this repository at the time of writing
 | Schemas, EIP-712 signing, mandates, webhook HMAC | Reference library in `packages/protocol`. State is in memory |
 | Partner HTTP API | Reference server in `packages/conformance`. Not deployable as is |
 | On-chain settlement | `OkrwConversionPool` verifies `OwnerApproval` for outbound conversions, on a local chain only. Mandates, `Revocation` messages and owner-signed inbound conversions are not verified on-chain |
-| MCP and A2A packages | Predate v1. They use their own Ed25519 approval formats and do not claim conformance |
+| MCP and A2A packages | Use the v1 EIP-712 owner approval envelope; do not claim partner HTTP conformance |
 | x402 v2 | Local native-coin demo, separate from owner approval |
 | ERC-8004 | Optional metadata only. The standard is a draft |
 
@@ -130,7 +130,6 @@ The following capability names are defined. Partners MAY add others and SHOULD p
 | :--- | :--- |
 | `convert.outbound`, `convert.inbound` | Supported directions |
 | `mandates`, `revocations`, `reversals` | Supported operations |
-| `approval.ed25519` | Accepts the Ed25519 scheme in section 5.5 |
 
 ### 3.3 Signing keys
 
@@ -305,19 +304,14 @@ A revocation does not expire. It takes effect when the server accepts it. `revok
 
 ### 5.5 Signature schemes
 
-**`eip712`.** Every conforming implementation MUST support this scheme. The signature is 65 bytes, `r || s || v`, over `keccak256(0x1901 || domainSeparator || hashStruct(message))`. To prevent malleable signatures, verifiers MUST:
+**`eip712`.** This is the only owner approval scheme. The signature is 65 bytes, `r || s || v`, over `keccak256(0x1901 || domainSeparator || hashStruct(message))`. To prevent malleable signatures, verifiers MUST:
 
 - reject `s` greater than `0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0`;
 - reject `v` other than `27` or `28`;
 - reject a failed recovery or the zero address;
 - require the recovered address to equal `message.owner`.
 
-**`ed25519`.** This OPTIONAL scheme is for a local signer used off-chain, for example next to an MCP host. It applies only to `OwnerApproval`.
-
-- The 64-byte signature is pure Ed25519 over the 32 raw bytes of the same EIP-712 digest. Domain separation and field binding are therefore identical in both schemes.
-- The public key MUST be registered in advance for that `owner`, through an authenticated process outside the agent's control. The approval does not carry a key, and a verifier MUST NOT accept one from the agent.
-- A server that accepts this scheme over HTTP MUST advertise `approval.ed25519`. Otherwise it MUST return `MW3_INVALID_SIGNATURE`.
-- It MUST NOT be used where a contract has to verify the approval.
+Verifiers MUST reject Ed25519 owner approvals. Ed25519 can still authenticate partner receipts with manifest-listed keys or protect A2A/MeshKit transport; neither use authorizes a conversion. v1 webhooks use HMAC-SHA256.
 
 Mandates and revocations always use `eip712`.
 
@@ -616,7 +610,7 @@ This binding applies to [MCP](https://modelcontextprotocol.io/specification/late
 
 **Quoting and approval are separate steps:**
 
-1. A quote tool returns the full quote and the unsigned approval message. It MUST NOT return a usable approval.
+1. A quote tool returns the full quote and the unsigned approval message or the information the Owner Signer needs to construct it. It MUST NOT return a usable approval.
 2. The owner reviews and signs with an Owner Signer outside the MCP server and outside the agent's control.
 3. A separate request tool accepts the signed approval as input, and the server or partner verifies it.
 
@@ -628,7 +622,7 @@ Additional requirements:
 - Errors SHOULD be returned as tool errors whose structured content is the Error object in section 12.
 - If the agent has shell or file access, the owner key MUST be kept where the agent's OS account cannot read it.
 
-The tool names are not normative. The repository's server uses `get_outbound_quote`, `get_inbound_quote`, `request_outbound_conversion` and `request_inbound_conversion`. It currently takes its own Ed25519 `approvalToken`, not the approval defined here.
+The tool names are not normative. The repository's quote tools (`get_outbound_quote`, `get_inbound_quote`) return the v1 quote and unsigned `approvalRequest` context. Its conversion tools (`request_outbound_conversion`, `request_inbound_conversion`) take the signed v1 `OwnerApproval` envelope as `approval`.
 
 ### 10.3 A2A
 
@@ -841,7 +835,7 @@ Each level includes the ones below it.
 | The contract verifies `OwnerApproval`, deadline, nonce and amount before moving OKRW (5, 6) | | | Yes |
 | At least one agent transport, MCP or A2A (10.2, 10.3) | | | Yes |
 
-The Ed25519 scheme, ERC-8004 metadata and x402 are optional at every level. A Level 3 deployment MUST state which directions its contract verifies.
+ERC-8004 metadata and x402 are optional at every level. A Level 3 deployment MUST state which directions its contract verifies.
 
 A partner MAY support only one direction and still conform. It MUST list the supported direction in `capabilities` and MUST return `MW3_INVALID_SCHEMA` for the other.
 

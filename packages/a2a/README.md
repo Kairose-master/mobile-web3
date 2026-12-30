@@ -36,11 +36,12 @@ await server.close();
 ## Before you enable conversions
 
 - Set `trustedSenders`. Without it, any agent with a valid signature is accepted.
-- Set `trustedApprovalAuthorityPublicKeyPem`, `handlers.verifyApproval`, or both. With neither, `convert` is refused. An approval signed by the calling agent or by the server is always refused.
+- Set both `trustedOwnerAddress` (the owner's EVM address) and `handlers.verifyApproval(token, input, senderAgentId)`. Quotes do not require either. Send the protocol v1 EIP-712 owner envelope as `input.approvalToken`; Ed25519 remains transport-only.
+- For a deployed integration, set `approvalDeployment: { chainId, verifyingContract }`. The default is for off-chain simulation only (chain `31337`, contract `0x000000000000000000000000000000000000a221`). A2A derives the domain salt from `input.appId` and checks the signature, pinned owner, expiry and authenticated sender before invoking the hook.
+- The hook must bind the approval to the stored quote and actual conversion (including recipient, direction and amounts). Return `true` only if the request matches. With `ConversionCoordinator`, verify without consuming its nonce in this hook and pass the same approval through to the coordinator in `handlers.convert`, where it can consume the nonce independently. A standalone deployment may consume in the hook instead.
 - Provide `handlers.quote` and `handlers.convert`. The defaults use a 1:1 rate and return a simulated result without moving anything.
-- Pass the approval to `ConversionCoordinator` in `handlers.convert`, or consume it in `handlers.verifyApproval`. The public-key check alone verifies the issuer, signature and expiry, not the quote binding or single use.
 
-`maxOkrwPerWindow` defaults to three times `maxOkrwPerConversion` per minute for each sender. Limits, tasks and nonces are kept in memory.
+`maxOkrwPerWindow` defaults to three times `maxOkrwPerConversion` per minute for each sender. Limits, tasks and replay state are local to the server instance. Use deployment-level nonce consumption for replay protection across instances and restarts.
 
 ## License
 

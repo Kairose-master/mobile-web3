@@ -9,7 +9,7 @@
 ## 1. 설계 원칙
 
 1. **구조화 App2App 우선**: 파트너 앱은 `manifest`, `getBalance`, `quote`, `hold`, `commit`, `release`, `credit`, `spendInApp`, 상태 조회(`getCreditStatus`) 인터페이스를 노출합니다. 모든 가치 이동은 `idempotencyKey`에 묶입니다.
-2. **모델 투입 전 결정적 IFC와 1회용 승인**: 민감 데이터는 LLM에 들어가기 전에 차단·마스킹합니다. 가치 이동에는 정확한 견적 내용에 바인딩된 Ed25519 1회용 승인 토큰이 필요하며, 문제가 있으면 Fail-Closed로 거부합니다.
+2. **모델 투입 전 결정적 IFC와 1회용 승인**: 민감 데이터는 LLM에 들어가기 전에 차단·마스킹합니다. 가치 이동에는 정확한 견적에 바인딩된 v1 EIP-712 소유자 승인이 필요하며, 검증에 실패하면 거부합니다.
 3. **화면 제어는 보조 수단**: `@mobilenext/mobile-mcp` 경로는 드라이버 경계의 기본 거부 허용목록과 Fail-Closed 잠금 감지를 거치며, 가치 이동은 `DENY_SCREEN_CONTROL_VALUE_TRANSFER`로 차단합니다.
 4. **범용 프로토콜은 공식 OSS 재사용**: `@a2a-js/sdk`, `@maroo-chain/viem`, `viem`, `@x402/core`, `@mobilenext/mobile-mcp`, `@modelcontextprotocol/sdk`를 사용합니다.
 
@@ -20,7 +20,7 @@
 | 경로 | 역할 | 재사용 OSS | 실행 계층 |
 | :--- | :--- | :--- | :--- |
 | `packages/shared` | 공유 타입, 정규화 JSON, SHA-256 | `node:crypto` | — |
-| `packages/policy-ifc` | 사전 IFC 필터, Ed25519 1회용 승인, 정책 엔진 | `node:crypto` | 로컬 |
+| `packages/policy-ifc` | 사전 IFC 필터, EIP-712 1회용 승인, 정책 엔진 | `@mobile-web3/protocol`, `viem` | 로컬 |
 | `packages/app2app` | Value Interface, 가상 앱 2종, `ConversionCoordinator`(멱등성·조정), 서명 영수증 | — | 시뮬레이션 |
 | `packages/a2a` | Agent Card, `@a2a-js/sdk` JSON-RPC 서버·클라이언트, 서명 봉투, ReplayGuard, 한도 | `@a2a-js/sdk` | 로컬 HTTP |
 | `packages/web3-settlement` | Maroo 로컬 시뮬레이터, `MarooViemAdapter`, 풀 컨트랙트 클라이언트, x402(`x402.ts`: 헤더 코덱·ERC-7528 상수, `x402-native.ts`: `transaction-proof` 퍼실리테이터·미들웨어·클라이언트), 테스트넷 읽기 전용 검증 | `@maroo-chain/viem`, `viem`, `@x402/core` | 시뮬레이션 / Anvil / 테스트넷 읽기 전용 |
@@ -119,7 +119,7 @@ depositInbound (에스크로) ─▶ credit (앱 지급)
                                           └─ reconcileInbound(key) 로 나중에 확정
 ```
 
-결과는 Ed25519 서명 영수증으로 남습니다.
+결과는 Ed25519 서명 영수증으로 남습니다. Ed25519는 파트너 영수증이나 A2A/MeshKit 전송을 검증하는 데 쓰이며 소유자 승인을 대신하지 않습니다.
 
 ---
 
@@ -134,9 +134,8 @@ depositInbound (에스크로) ─▶ credit (앱 지급)
   (A2A-Version: 1.0 헤더가 있으면 v1.0, 없으면 v0.3 메서드)
 
 서버 검사 순서: 봉투 형식·메서드 일치 → 수신자 일치 → Ed25519 서명 → ReplayGuard(nonce+시각)
-             → 작업 소유권 → 건당 한도 → 시간 창 누적 한도(window-limit-exceeded)
-             → 승인자가 호출 에이전트나 서버 에이전트 자신이면 self-approval-forbidden
-             → ConversionCoordinator
+             → 작업 소유권 → 건당 한도 → EIP-712 서명과 소유자·에이전트 확인
+             → 시간 창 누적 한도 → 승인 재사용 및 견적 검증 → ConversionCoordinator
 ```
 
 ---
@@ -176,8 +175,8 @@ MCP 호스트 ──stdio──▶ createMobileWeb3McpServer
   tools: list_apps, get_balance, get_outbound_quote, get_inbound_quote,
          request_outbound_conversion, request_inbound_conversion, reconcile_conversion
   resource: mobile-web3://apps
-  견적 → consentPayload 반환 → (서버 밖) 소유자가 Ed25519로 서명 → approvalToken 제출
-  서버는 trustedApprovalPublicKeyPem(공개 키)만 보유 → 자기 승인 불가 → ConversionCoordinator
+  견적 → v1 quote 및 approvalRequest 반환 → (서버 밖) 소유자가 EIP-712로 서명 → approval 제출
+  서버는 소유자 EVM 주소만 보유(--owner-address) → 자기 승인 불가 → ConversionCoordinator
 ```
 
 ## 10. 폰 제어 허용목록과 잠금 감지
@@ -210,16 +209,16 @@ MCP 호스트 ──stdio──▶ createMobileWeb3McpServer
 - `@mobile-web3/protocol`: v1 메시지와 규칙을 코드로 옮긴 공유 패키지입니다.
 - `@mobile-web3/conformance`: 파트너 HTTP 서버가 명세를 따르는지 검사합니다.
 
-기존 패키지는 v1 이전에 만들어졌습니다. 아래 표는 각 개념의 현재 위치와 v1과의 차이입니다.
+패키지는 v1 소유자 승인 형식을 공유합니다. 아래 표는 다른 인터페이스에서 여전히 차이가 있는 부분을 보여 줍니다.
 
 | 기존 구성 요소 | v1 대응 항목 | 현재 차이 |
 | :--- | :--- | :--- |
-| `@mobile-web3/shared` | `protocol`의 메시지 타입과 해시 | SDK 내부 타입이며 v1 전송 형식이 아님 |
+| `@mobile-web3/shared` | `protocol`의 메시지 타입과 해시 | v1 `OwnerApproval`을 공유하며 다른 내부 타입은 다를 수 있음 |
 | `@mobile-web3/app2app` | 견적, 전환 수명주기, 영수증, 파트너 HTTP API | 프로세스 안에서 `PartnerValueApp`을 호출하며 상태와 오류 코드가 다름 |
-| `@mobile-web3/mcp-server` | MCP 바인딩 | EIP-712 `OwnerApproval` 대신 Ed25519 `approvalToken` 사용 |
-| `@mobile-web3/a2a` | A2A 바인딩 | Ed25519 봉투 사용. Agent Card는 v1을 선택적 확장으로 참조 |
+| `@mobile-web3/mcp-server` | MCP 바인딩 | v1 EIP-712 `approval` 사용. 시뮬레이션 장부와 도구별 오류 코드 사용 |
+| `@mobile-web3/a2a` | A2A 바인딩 | Ed25519 전송 봉투 안에 v1 EIP-712 소유자 승인 포함 |
 | `@mobile-web3/web3-settlement` | 정산, 선택적 x402 결제 | x402는 소유자 승인과 별개 |
-| `OkrwConversionPool.sol` | 온체인 정산과 에스크로 | 코디네이터를 신뢰하며 EIP-712 승인을 직접 검증하지 않음 |
+| `OkrwConversionPool.sol` | 온체인 정산과 에스크로 | 소유자 승인 아웃바운드 함수는 EIP-712를 검증하며 인바운드 에스크로는 별도 |
 
 수명주기에서 가장 가까운 상태는 다음과 같습니다.
 

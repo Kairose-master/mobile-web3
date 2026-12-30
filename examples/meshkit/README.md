@@ -145,6 +145,8 @@ Used nonces and submitted conversions are stored in SQLite, so replays are rejec
 
 The adapter passes on a partner receipt only if its Ed25519 signature matches a key in `GET /v1/manifest` that is not revoked. [`verify_receipt.ts`](./verify_receipt.ts) does this with the reference implementation in `packages/conformance`, so the adapter needs Node.js and a built repository. The adapter reads the manifest again for every receipt.
 
+Ed25519 authenticates MeshKit transport and partner receipts; only the owner's v1 EIP-712 approval authorizes a conversion.
+
 ## Limitations
 
 - The adapter gets the partner's keys and receipts over the same connection. The signature check catches altered receipts, but not someone who can replace the manifest too. To prevent that, pin the partner's keys.

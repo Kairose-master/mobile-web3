@@ -48,9 +48,9 @@ mobile-web3 is an open-source App2App SDK where AI agents can only request conve
 | Coordinator | Run a conversion the policy allows | Convert without a policy decision of `allow` |
 | Partner app | Set rates and caps, hold and credit its own points | Move the user's OKRW |
 
-The approval covers the whole consent payload: direction, app, quote ID, amounts, rate, recipient or payer, and expiry. If any of these changes, the payload hash no longer matches and the request is denied.
+The approval binds the direction, app, quote ID, amounts, rate, recipient or payer, agent ID, and expiry. If any of these changes, verification against the stored quote and request fails.
 
-This guarantee depends on **where the owner's key lives**. The agent, and any server the agent controls, should have only the owner's public key. The examples and demos hold the owner's key in the same process so they can run as one program. That is a simulation shortcut, not a deployment model.
+This guarantee depends on **where the owner's key lives**. The agent and server need only the owner's EVM address. Some local demos hold the signing key in the same process so they can run as one program. That is a simulation shortcut, not a deployment model.
 
 ### Structured calls come first
 
@@ -82,7 +82,7 @@ Each decision is written to an audit log. The filter relies on correct labels; i
 1. Refuse covert operation, lock-screen bypass and OS-protection bypass. No approval overrides this.
 2. For payments, require a positive amount within the per-transaction and rolling-period limits.
 3. For `payment`, `send` and `delete`, require an owner approval.
-4. Verify the approval: trusted issuer, Ed25519 signature, not used before, not expired, and matching action, recipient and payload hash.
+4. Verify the v1 EIP-712 approval: pinned owner and domain, unused nonce, valid deadline, and matching agent, direction, recipient, amounts and quote hash.
 5. Mark the approval as used and record the spend.
 
 `read`, `navigate` and `input` are allowed without approval. Any other action type requires approval, but the engine has no path that grants it, so those requests never proceed. If the evaluator throws, the coordinator refuses the conversion.
@@ -153,6 +153,8 @@ Two cases need manual handling in this version:
 ### Receipts
 
 Receipts are signed with Ed25519 and contain hashes of the request and response, the approval nonce and a timestamp. Check them with `verifyReceipt`, and pass the expected public key to confirm who signed. Requests refused before value moves have no receipt.
+
+Ed25519 authenticates partner receipts or transport messages; it does not authorize conversions.
 
 ---
 
@@ -244,13 +246,11 @@ x402 payments do not go through the owner approval in section 1. The client pays
 | Tools | Effect |
 | :--- | :--- |
 | `list_apps`, `get_balance` | Read only |
-| `get_outbound_quote`, `get_inbound_quote` | Return a quote and the `consentPayload` to sign |
-| `request_outbound_conversion`, `request_inbound_conversion` | Convert, if given an owner's `approvalToken` |
+| `get_outbound_quote`, `get_inbound_quote` | Return the v1 `quote` and unsigned `approvalRequest` context |
+| `request_outbound_conversion`, `request_inbound_conversion` | Convert with a signed v1 EIP-712 `OwnerApproval` passed as `approval` |
 | `reconcile_conversion` | Resolve an unknown outcome |
 
-The server receives only the owner's public key, `trustedApprovalPublicKeyPem`. It rejects tokens from other issuers before the coordinator sees them. The owner signs elsewhere.
-
-The bundled `mobile-web3-mcp` command takes that key through `--owner-public-key[-file]` or `MOBILE_WEB3_OWNER_PUBLIC_KEY[_FILE]` and refuses private keys. Without a key, quotes still work but every conversion is refused. The owner signs with the separate `mobile-web3-owner-signer` command.
+The bundled `mobile-web3-mcp` command pins the owner's EVM address via `--owner-address[-file]` or `MOBILE_WEB3_OWNER_ADDRESS[_FILE]`. Without one, quotes still work but every conversion is refused. The owner signs elsewhere with `mobile-web3-owner-signer`, and the coordinator verifies the signature against the pinned address.
 
 ---
 
@@ -264,12 +264,10 @@ Each request carries an Ed25519-signed envelope: in the message for new tasks, o
 2. Sender allowlist, if configured, and signature
 3. Timestamp and nonce, to block replays
 4. Per-request limit
-5. Owner approval: trusted issuer, signature and expiry, or a custom verifier
+5. Owner approval: v1 EIP-712 signature, pinned owner and domain, expiry, agent binding, and a deployment-specific quote check
 6. Rolling spending limit for the sender
 
-Reading or canceling a task is limited to the agent that created it. An approval signed by the calling agent or by the server is refused as `self-approval-forbidden`. If no approval authority or verifier is configured, every conversion is refused.
-
-This layer does not check that the approval matches the quote or is unused. The conversion handler must pass the approval to `ConversionCoordinator`, which does.
+Reading or canceling a task is limited to the agent that created it. Conversion requires both a trusted owner address and a quote-binding verifier. The server checks approval replay separately from transport replay. If a coordinator performs settlement, it still verifies and consumes the approval itself.
 
 ---
 
@@ -318,7 +316,7 @@ The Anvil tests are skipped if `anvil` or the compiled contract artifacts are mi
 
 - **Fictional apps only.** `ValueAppManifest.fictional` is fixed to `true`, so real partner apps cannot be registered.
 - **State is in memory.** Approvals, spending totals, idempotency records and pending conversions are lost on restart. Only the x402 store is durable, and only on one host. Production needs shared storage and distributed locking.
-- **The owner's key is not separated by default.** `ApprovalAuthority` holds both halves of its key pair. A deployment needs an evaluator that has only the public key.
+- **In-process signers are for demos.** The `ApprovalAuthority` signer holds a private key; a deployment should instead give the policy engine an `ApprovalVerifier` configured with the owner's address and deployment domain.
 - **On-chain reconciliation is incomplete.** See [section 4](#4-okrw-settlement).
 - **Maroo testnet only.** The contract is unaudited and is not deployed to any mainnet. A future testnet reset would erase the deployment; see the [deployment record](./deployments/maroo-testnet.md).
 - **Regulatory review is required.** Korean rules on game-currency exchange, electronic financial transactions and virtual-asset user protection may apply.
@@ -333,16 +331,16 @@ The protocol `mobile-web3-app2app/v1` has three parts:
 - `@mobile-web3/protocol` is the shared code form of the v1 messages and rules.
 - `@mobile-web3/conformance` checks a partner HTTP server against the specification.
 
-The existing packages predate v1. This table shows where each concept lives today and what still differs.
+The packages share the v1 owner approval envelope. This table shows where other interfaces still differ.
 
 | Existing component | v1 counterpart | Difference today |
 | :--- | :--- | :--- |
-| `@mobile-web3/shared` | Message types and hashing in `protocol` | Internal SDK types, not the v1 wire format |
+| `@mobile-web3/shared` | Message types and hashing in `protocol` | Shares v1 `OwnerApproval`; other internal SDK types may differ |
 | `@mobile-web3/app2app` | Quotes, conversion lifecycle, receipts, partner HTTP API | In-process `PartnerValueApp` calls, with its own statuses and error codes |
-| `@mobile-web3/mcp-server` | MCP binding | Ed25519 `approvalToken` instead of an EIP-712 `OwnerApproval` |
-| `@mobile-web3/a2a` | A2A binding | Ed25519 envelopes; the agent card references v1 as an optional extension |
+| `@mobile-web3/mcp-server` | MCP binding | v1 EIP-712 `approval`; simulation ledger and tool-specific errors |
+| `@mobile-web3/a2a` | A2A binding | v1 EIP-712 owner approval inside an Ed25519 transport envelope |
 | `@mobile-web3/web3-settlement` | Settlement; optional x402 payments | x402 is separate from owner approval |
-| `OkrwConversionPool.sol` | On-chain settlement and escrow | Trusts its coordinator and does not verify EIP-712 approvals |
+| `OkrwConversionPool.sol` | On-chain settlement and escrow | The owner-approved outbound entry point verifies EIP-712; inbound escrow is separate |
 
 The closest lifecycle states are:
 

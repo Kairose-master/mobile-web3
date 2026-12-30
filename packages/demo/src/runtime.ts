@@ -164,7 +164,7 @@ export class DemoRuntime {
   readonly receipts: ReceiptLogEntry[] = [];
   readonly audit: AuditEntry[] = [];
   private readonly pending = new Map<string, PendingQuote>();
-  private readonly agentApprovals = new Map<string, string>(); // tokenId -> quoteId
+  private readonly agentApprovals = new Map<string, string>(); // approval nonce -> quoteId
   private seq = 0;
   private ready = false;
 
@@ -198,11 +198,12 @@ export class DemoRuntime {
       maxOkrwPerConversion: opts.agentMaxOkrwMinor ?? 10_000n * OKRW,
       maxOkrwPerWindow: opts.agentMaxWindowOkrwMinor ?? 30_000n * OKRW,
       windowMs: 10 * 60_000,
-      trustedApprovalAuthorityPublicKeyPem: this.authority.publicKeyPem,
+      trustedOwnerAddress: this.authority.ownerAddress,
+      approvalDeployment: this.authority.deployment,
       trustedSenders: { [this.personalAgentId]: this.personalAgentKeys.publicKeyPem },
       handlers: {
         quote: (input) => this.a2aQuote(input),
-        verifyApproval: (token) => this.a2aVerify(token),
+        verifyApproval: (token, input, sender) => this.a2aVerify(token, input, sender),
         convert: (input, quote) => this.a2aConvert(input, quote),
       },
     });
@@ -299,15 +300,16 @@ export class DemoRuntime {
     return this.pending.get(quoteId);
   }
 
-  /** Owner's Ed25519 one-time consent bound to app/amount/rate/recipient (via the consent payload hash). */
-  approve(quoteId: string, ttlSeconds = 120): OneTimeApprovalToken {
+  /** Owner's one-time v1 EIP-712 approval for the exact quote. */
+  approve(quoteId: string, ttlSeconds = 120, callerAgentId = "owner:user-demo"): Promise<OneTimeApprovalToken> {
     const p = this.pending.get(quoteId);
     if (!p) throw new Error("QUOTE_NOT_FOUND");
     return this.authority.issueOneTimeApproval({
       actionType: "payment",
       recipient: p.recipient,
       payload: p.consent,
-      scope: `${p.direction}:${p.appId}:${quoteId}`,
+      action: p.direction === "outbound" ? "value.convert" : "value.convert.inbound",
+      callerAgentId,
       ttlSeconds,
     });
   }
@@ -355,18 +357,19 @@ export class DemoRuntime {
 
   // ---------- A2A ----------
   private async a2aQuote(input: ConversionInput): Promise<QuoteResult> {
-    const existing = input.approvalToken ? this.agentApprovals.get(input.approvalToken.tokenId) : undefined;
+    const nonce = input.approvalToken?.message?.nonce;
+    const existing = nonce ? this.agentApprovals.get(nonce) : undefined;
     const p = existing ? this.pending.get(existing) : await this.quoteOutbound(input.appId, BigInt(input.amount));
     if (!p || p.direction !== "outbound") throw new Error("QUOTE_NOT_FOUND");
     const q = p.quote as ConversionQuote;
     return { appId: q.appId, amount: q.amountIn.toString(), okrwAmount: q.amountOutOkrwMinor.toString(), rate: `${q.rateNumerator}/${q.rateDenominator}`, quoteId: q.quoteId };
   }
 
-  private a2aVerify(token: OneTimeApprovalToken): boolean {
-    const quoteId = this.agentApprovals.get(token.tokenId);
+  private async a2aVerify(token: OneTimeApprovalToken, input: ConversionInput, callerAgentId: string): Promise<boolean> {
+    const quoteId = this.agentApprovals.get(token.message.nonce);
     const p = quoteId ? this.pending.get(quoteId) : undefined;
-    if (!p) return false;
-    return this.authority.verifyApproval(token, { actionType: "payment", recipient: p.recipient, payload: p.consent }).ok;
+    if (!p || p.direction !== "outbound" || p.appId !== input.appId || p.consent.quote.amountIn !== input.amount) return false;
+    return (await this.authority.verifyApproval(token, { actionType: "payment", action: "value.convert", callerAgentId, recipient: p.recipient, payload: p.consent })).ok;
   }
 
   private async a2aConvert(input: ConversionInput, quote: QuoteResult) {
@@ -376,9 +379,9 @@ export class DemoRuntime {
   }
 
   /** Owner approves a quote obtained by the personal agent (binding token -> quote). */
-  approveForAgent(quoteId: string): OneTimeApprovalToken {
-    const token = this.approve(quoteId);
-    this.agentApprovals.set(token.tokenId, quoteId);
+  async approveForAgent(quoteId: string): Promise<OneTimeApprovalToken> {
+    const token = await this.approve(quoteId, 120, this.personalAgentId);
+    this.agentApprovals.set(token.message.nonce, quoteId);
     return token;
   }
 
@@ -396,7 +399,7 @@ export class DemoRuntime {
       if (!quoteRes.ok) throw new Error(`A2A quote failed: ${quoteRes.error.code}`);
       const quote = quoteRes.task.result as QuoteResult;
       const overLimit = await client.quote(this.conversionAgentId, { appId, amount: "50000" });
-      const token = this.approveForAgent(quote.quoteId);
+      const token = await this.approveForAgent(quote.quoteId);
       const env = client.buildEnvelope(this.conversionAgentId, "tasks/send", { skill: "app2app.convert", input: { appId, amount: quote.amount, approvalToken: token } });
       const convertRes = await client.postEnvelope(env as never);
       const replayRes = await client.postEnvelope(env as never);
@@ -480,13 +483,13 @@ export async function runAllScenarios(rt: DemoRuntime): Promise<ScenarioResult[]
     const before = await bal(STARLIGHT_ID);
     const p = await rt.quoteInbound(STARLIGHT_ID, 1_000n * OKRW);
     const q = p.quote as InboundQuote;
-    const token = rt.approve(q.quoteId);
+    const token = await rt.approve(q.quoteId);
     const r = await rt.convertInbound(q.quoteId, token);
     const after = await bal(STARLIGHT_ID);
     const okrwAfter = await rt.sim.getOkrwBalance(USER_WALLET);
     out.push({
       id: 1, title: "[FEATURED INBOUND] 외부 OKRW 1,000 → 별빛 퀘스트 GOLD (100,000 전환 가능 + 10,000 보너스)",
-      pass: r.ok && q.baseAmountOut === 100_000n && q.bonusAmountOut === 10_000n && after.available - before.available === 100_000n && after.bonus - before.bonus === 10_000n && okrwBefore - okrwAfter === 1_000n * OKRW && r.receiptVerified === true && rt.authority.isSpent(token.nonce),
+      pass: r.ok && q.baseAmountOut === 100_000n && q.bonusAmountOut === 10_000n && after.available - before.available === 100_000n && after.bonus - before.bonus === 10_000n && okrwBefore - okrwAfter === 1_000n * OKRW && r.receiptVerified === true && rt.authority.isSpent(token.message.nonce),
       details: { baseGoldConvertible: q.baseAmountOut, bonusGoldNonConvertible: q.bonusAmountOut, totalGold: q.totalAmountOut, okrwSpent: formatOkrw(okrwBefore - okrwAfter), consentBoundTo: p.consent, receiptVerified: r.receiptVerified, paymentTx: r.ok ? r.paymentTxHash : undefined },
     });
   }
@@ -495,7 +498,7 @@ export async function runAllScenarios(rt: DemoRuntime): Promise<ScenarioResult[]
     const okrwBefore = await rt.sim.getOkrwBalance(USER_WALLET);
     const ptsBefore = await bal(HANBYEOL_ID);
     const p = await rt.quoteInbound(HANBYEOL_ID, 500n * OKRW);
-    const r = await rt.convertInbound(p.quote.quoteId, rt.approve(p.quote.quoteId), { simulateFailure: true });
+    const r = await rt.convertInbound(p.quote.quoteId, await rt.approve(p.quote.quoteId), { simulateFailure: true });
     const okrwAfter = await rt.sim.getOkrwBalance(USER_WALLET);
     const ptsAfter = await bal(HANBYEOL_ID);
     out.push({
@@ -509,7 +512,7 @@ export async function runAllScenarios(rt: DemoRuntime): Promise<ScenarioResult[]
     const okrwBefore = await rt.sim.getOkrwBalance(USER_WALLET);
     const poolBefore = await rt.sim.getConversionPoolBalance();
     const p = await rt.quoteOutbound(HANBYEOL_ID, 2_000n);
-    const r = await rt.convertOutbound(p.quote.quoteId, rt.approve(p.quote.quoteId));
+    const r = await rt.convertOutbound(p.quote.quoteId, await rt.approve(p.quote.quoteId));
     const gained = (await rt.sim.getOkrwBalance(USER_WALLET)) - okrwBefore;
     const poolDelta = poolBefore - (await rt.sim.getConversionPoolBalance());
     out.push({
@@ -523,7 +526,7 @@ export async function runAllScenarios(rt: DemoRuntime): Promise<ScenarioResult[]
     const before = await bal(STARLIGHT_ID);
     const poolBefore = await rt.sim.getConversionPoolBalance();
     const p = await rt.quoteOutbound(STARLIGHT_ID, 5_000n);
-    const r = await rt.convertOutbound(p.quote.quoteId, rt.approve(p.quote.quoteId), { simulateFailure: true });
+    const r = await rt.convertOutbound(p.quote.quoteId, await rt.approve(p.quote.quoteId), { simulateFailure: true });
     const after = await bal(STARLIGHT_ID);
     out.push({
       id: 4, title: "[OUTBOUND FAILURE] 풀 정산 실패 → 별빛 퀘스트 GOLD 홀드 자동 해제",

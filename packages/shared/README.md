@@ -7,7 +7,7 @@ Types and deterministic hashing used by every other package in this repository. 
 | Area | Exports |
 | :--- | :--- |
 | Hashing | `canonicalJson`, `sha256Hex` |
-| Policy and approvals | `OneTimeApprovalToken`, `PolicyEvaluationRequest`, `PolicyEvaluationResult`, `ActionCategory`, `DataSensitivity`, `ContextItem` |
+| Policy and approvals | `OwnerApprovalEnvelope` (aliased as `OneTimeApprovalToken`), `PolicyEvaluationRequest`, `PolicyEvaluationResult`, `ActionCategory`, `DataSensitivity`, `ContextItem` |
 | App2App | `AppCapabilityManifest`, `AppCallRequest`, `AppCallResult`, `SignedReceipt` |
 | A2A | `SignedA2AEnvelope`, `AgentCard`, `A2ATask` |
 | Phone control | `DeviceDriver`, `PhoneAction`, `UiNode`, `DriverStatus` |
