@@ -103,9 +103,25 @@ extension ApprovalMessage {
     var expiry: Date { Date(timeIntervalSince1970: TimeInterval(deadline)) }
 }
 
-extension QuoteView {
-    static let localChainId = 31337
+/// The only network this build signs for. build.sh chooses it at compile time from MW3_WALLET_NETWORK;
+/// a request can never change it.
+enum WalletNetwork {
+    #if MW3_NETWORK_MAROO
+    static let chainId = 4100101
+    static let name = "Maroo testnet"
+    static let coin = "tOKRW"
+    static let keyNotice = "DEMO KEY - Maroo testnet only"
+    #else
+    static let chainId = 31337
+    static let name = "local"
+    static let coin = "OKRW"
+    static let keyNotice = "DEMO KEY - local testing only"
+    #endif
 
+    static var label: String { "\(name) chain \(chainId)" }
+}
+
+extension QuoteView {
     /// Throws unless the approval is a well-formed outbound conversion for this wallet
     /// and every field shown by the partner matches the data that would be signed.
     func validate(wallet: String) throws {
@@ -119,7 +135,7 @@ extension QuoteView {
         try check(approval.protocolVersion == "1.0" && approval.scheme == "eip712", "Unsupported approval version or scheme.")
         try check(approval.signature == nil, "The request already contains a signature.")
         try check(domain.name == "MobileWeb3App2App" && domain.version == "1", "Unknown signing domain.")
-        try check(domain.chainId == Self.localChainId, "This demo wallet signs only for local chain 31337.")
+        try check(domain.chainId == WalletNetwork.chainId, "This demo wallet signs only for \(WalletNetwork.label).")
         try check([domain.salt, m.conversionId, m.quoteHash, m.partnerIdHash, m.agentIdHash].allSatisfy { isHex($0, 64) }
             && [domain.verifyingContract, m.owner, m.agent, m.recipient].allSatisfy { isHex($0, 40) }
             && [m.amountIn, m.amountOut, m.nonce].allSatisfy(isUint), "The approval contains a malformed field.")

@@ -47,12 +47,13 @@ Use a `payTo` address that receives payments only through this method. Used paym
 ## What has been tested
 
 - The x402 flow and the pool contract run against Anvil, a local EVM.
-- The pool contract is [deployed and source-verified on Maroo testnet](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732). The repository's testnet scripts settled owner-approved outbound conversions there; see the [deployment record](../../docs/deployments/maroo-testnet.md). The x402 flow has not run there.
+- The pool contract is [deployed and source-verified on Maroo testnet](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF). The repository's testnet scripts settled an owner-approved outbound conversion there and confirmed that its replay is refused; see the [deployment record](../../docs/deployments/maroo-testnet.md). The x402 flow has not run there.
 - The testnet was reset on 2026-12-30. `MAROO_TESTNET` holds the new values (chain ID 4100101). Another reset can change them and would erase the deployment, so check the official Maroo documentation.
 
 ## Limits
 
 - x402 supports direct native transfers with signature binding only: no ERC-20, no `/supported` endpoint, no request-hash calculation and no store shared across hosts. See the [architecture guide](../../docs/architecture.md#5-x402-v2-native-payments).
+- The pool pays out only against an owner's EIP-712 approval. Pass `getOwnerApproval` to `toOkrwPoolSettler()`; it receives the conversion ID derived from the idempotency key, the recipient, and the payout in wei. Return the owner's signed approval for that conversion and the actual chain and pool address. The coordinator's v1 approval uses a quote-derived conversion ID and is not forwarded to the pool. Without a pool approval, a new outbound payment fails with `OWNER_APPROVAL_REQUIRED`; there is no unsigned fallback.
 - `OkrwConversionPoolClient.toOkrwPoolSettler()` needs a wrapper before production use. Its `getOutboundSettlementStatus` returns `{ isSettled, recipient, amount }`, while the coordinator expects `{ status, txHash }`. Without the wrapper, a failed outbound settlement stays pending instead of being resolved.
 
 This is an independent project, not affiliated with or endorsed by Maroo.

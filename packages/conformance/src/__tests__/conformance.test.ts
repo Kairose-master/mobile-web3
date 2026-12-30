@@ -77,18 +77,21 @@ async function harness(overrides: PartnerServerOptions = {}) {
 }
 
 describe("conformance suite", () => {
+  // Full local HTTP runs can exceed Vitest's default under workspace test concurrency.
+  const suiteTimeoutMs = 20_000;
+
   it("passes every Level 1 and Level 2 check against the reference server", async () => {
     const report = await runSelfTest({ level: 2 });
     expect(report.results.filter((r) => r.status !== "passed")).toEqual([]);
     expect(report).toMatchObject({ level: 2, failed: 0, skipped: 0, partnerId: DEMO_PARTNER.partnerId });
     expect(report.passed).toBe(report.results.length);
-  });
+  }, suiteTimeoutMs);
 
   it("skips Level 2 checks at Level 1", async () => {
     const report = await runSelfTest({ level: 1 });
     expect(report).toMatchObject({ level: 1, failed: 0 });
     for (const result of report.results) expect(result.status).toBe(result.level === 1 ? "passed" : "skipped");
-  });
+  }, suiteTimeoutMs);
 
   it("takes the signing domain and unit scale from the manifest", async () => {
     const { baseUrl } = await start({
@@ -102,7 +105,7 @@ describe("conformance suite", () => {
     const report = await runConformanceSuite({ baseUrl: `${baseUrl}/`, level: 2 });
     expect(report.results.filter((r) => r.status !== "passed").map((r) => r.id)).toEqual(["webhook.signed"]);
     expect(report.failed).toBe(0);
-  });
+  }, suiteTimeoutMs);
 
   it("passes a server that settles after it responds", async () => {
     const { server, baseUrl } = await start({
@@ -117,7 +120,7 @@ describe("conformance suite", () => {
     const report = await runConformanceSuite({ baseUrl, level: 2 });
     expect(report.results.filter((r) => r.status === "failed")).toEqual([]);
     expect(report.results.filter((r) => r.status === "skipped").map((r) => r.id)).toEqual(["webhook.signed"]);
-  });
+  }, suiteTimeoutMs);
 
   it("fails a server whose debit is wrong", async () => {
     const accounts = createInMemoryAccounts({ [DEMO_USER_ID]: { owner: TEST_ONLY_OWNER.address, balance: 10_000n } });
@@ -126,7 +129,7 @@ describe("conformance suite", () => {
     });
     const report = await runConformanceSuite({ baseUrl, level: 1 });
     expect(report.results.filter((r) => r.status === "failed").map((r) => r.id)).toEqual(["conversion.settles"]);
-  });
+  }, suiteTimeoutMs);
 
   it("reports an unreachable server as a failure", async () => {
     const { server, baseUrl } = await start();

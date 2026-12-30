@@ -49,11 +49,12 @@ Maroo OKRW = 네이티브 가스 코인 (ERC-20 아님), 1 OKRW = 10^18 wei
 
 ```
 역할: issuer(불변) = fund / withdraw / setCoordinator / setMaxPerTx / setPaused
-      coordinator  = settle / releaseInbound / refundInbound
+      coordinator  = settleOutboundWithOwnerApproval / releaseInbound / refundInbound
 가용 유동성 = address(this).balance - totalEscrowed   (에스크로 금액은 출금·정산에 쓸 수 없음)
 
-[출금 / Outbound]  settle(conversionId, recipient, amount)
-   검사: 미정지, amount ≤ maxPerTx, conversionId 미사용, amount ≤ 가용 유동성
+[출금 / Outbound]  settleOutboundWithOwnerApproval(approval, signature)
+   검사: 미정지, 만료 전, 소유자 nonce·conversionId 미사용, amountOut ≤ maxPerTx, amountOut ≤ 가용 유동성,
+         approval.owner의 EIP-712 서명
    → outboundSettlements[id] 기록 → 네이티브 OKRW 전송        (getOutboundStatus로 조회)
 
 [입금 / Inbound]  depositInbound(conversionId, payer){value}
@@ -65,7 +66,11 @@ Maroo OKRW = 네이티브 가스 코인 (ERC-20 아님), 1 OKRW = 10^18 wei
                                          (getInboundEscrow로 조회)
 ```
 
-모든 상태 변경 함수에는 재진입 방지(`nonReentrant`)가 걸려 있고, 상태를 먼저 기록한 뒤 전송합니다. 같은 `conversionId`를 다시 쓰면 `DuplicateConversion`, 잘못된 상태에서 전이를 시도하면 `InvalidEscrowState`로 되돌립니다.
+아웃바운드 지급에는 항상 `approval.owner`의 EIP-712 서명이 필요하고, 코디네이터만 제출할 수 있습니다. 에이전트는 전환을 요청할 뿐 정산 권한이 없으므로 `approval.agent`를 호출자와 비교하지 않습니다. 컨트랙트는 어떤 소유자가 어떤 계정이나 견적에 속하는지 알지 못하며, 이 확인은 코디네이터를 신뢰합니다.
+
+코디네이터의 v1 승인에 들어가는 전환 ID는 견적에서 파생되지만, 온체인 어댑터는 멱등성 키에서 전환 ID를 파생합니다. 따라서 코디네이터는 받은 승인을 풀에 전달하지 않습니다. `getOwnerApproval`은 같은 전환에 대해 풀의 전환 ID, 체인과 풀 주소, wei 단위 지급액에 맞춰 소유자가 서명한 승인을 반환해야 합니다. 새 지급에 이 승인이 없으면 `OWNER_APPROVAL_REQUIRED`로 실패하며, 서명 없는 정산으로 대체하지 않습니다.
+
+자금을 옮기거나 에스크로 상태를 바꾸는 함수에는 재진입 방지(`nonReentrant`)가 걸려 있고, 상태를 먼저 기록한 뒤 전송합니다. 같은 `conversionId`를 다시 쓰면 `DuplicateConversion`, 잘못된 상태에서 전이를 시도하면 `InvalidEscrowState`로 되돌립니다.
 
 ---
 
@@ -189,8 +194,8 @@ MCP 호스트 ──stdio──▶ createMobileWeb3McpServer
 
 ## 11. 실행 계층 요약
 
-- **Anvil(로컬 EVM)**: `OkrwConversionPool` 배포, `settle`, 에스크로 입금·해제·환불, 코디네이터 E2E(`packages/demo/src/__tests__/coordinator-anvil-e2e.test.ts`), x402 네이티브 E2E(`packages/web3-settlement/src/__tests__/x402-anvil-e2e.test.ts`)를 실제로 실행합니다(`contracts/out` 아티팩트 필요).
-- **Maroo 테스트넷**: 체인 ID `4100101`에 [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732)을 배포하고 소스를 검증했습니다. 소유자가 승인한 아웃바운드 정산, 재사용 거부, 레벨 1 적합성 검사를 실행했습니다([배포 기록](./deployments/maroo-testnet.md)). 에스크로, 인바운드 전환, x402는 이 테스트넷에서 실행하지 않았습니다. `eth_getBalance`와 IAgent → ERC-8004 레지스트리 바이트코드의 읽기 전용 확인은 2026-12-30 리셋 전에 실행했습니다.
+- **Anvil(로컬 EVM)**: `OkrwConversionPool` 배포, 소유자 서명 정산, 에스크로 입금·해제·환불, 코디네이터 E2E(`packages/demo/src/__tests__/coordinator-anvil-e2e.test.ts`), x402 네이티브 E2E(`packages/web3-settlement/src/__tests__/x402-anvil-e2e.test.ts`)를 실제로 실행합니다(`contracts/out` 아티팩트 필요).
+- **Maroo 테스트넷**: 체인 ID `4100101`에 [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF)을 배포하고 소스를 검증했습니다. 소유자가 승인한 아웃바운드 정산과 재사용 거부를 실행했습니다. 레벨 1 적합성 검사는 이전 컨트랙트, 즉 구버전(서명 없는 settle 포함, 폐기)에서만 실행했습니다([배포 기록](./deployments/maroo-testnet.md)). 에스크로, 인바운드 전환, x402는 이 테스트넷에서 실행하지 않았습니다. `eth_getBalance`와 IAgent → ERC-8004 레지스트리 바이트코드의 읽기 전용 확인은 2026-12-30 리셋 전에 실행했습니다.
 - **시뮬레이션**: 가상 앱, 인메모리 원장, Maroo 로컬 시뮬레이터, 모의 폰 드라이버, MCP 서버 로컬 런타임을 사용합니다.
 
 ## 12. 범위 밖 / 향후 과제
@@ -218,7 +223,7 @@ MCP 호스트 ──stdio──▶ createMobileWeb3McpServer
 | `@mobile-web3/mcp-server` | MCP 바인딩 | v1 EIP-712 `approval` 사용. 시뮬레이션 장부와 도구별 오류 코드 사용 |
 | `@mobile-web3/a2a` | A2A 바인딩 | Ed25519 전송 봉투 안에 v1 EIP-712 소유자 승인 포함 |
 | `@mobile-web3/web3-settlement` | 정산, 선택적 x402 결제 | x402는 소유자 승인과 별개 |
-| `OkrwConversionPool.sol` | 온체인 정산과 에스크로 | 소유자 승인 아웃바운드 함수는 EIP-712를 검증하며 인바운드 에스크로는 별도 |
+| `OkrwConversionPool.sol` | 온체인 정산과 에스크로 | 아웃바운드 EIP-712 승인은 검증하지만 소유자와 견적의 일치 여부는 코디네이터를 신뢰함. 인바운드 승인은 검증하지 않음 |
 
 수명주기에서 가장 가까운 상태는 다음과 같습니다.
 

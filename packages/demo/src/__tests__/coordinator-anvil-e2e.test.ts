@@ -10,11 +10,14 @@ import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createPublicClient, createWalletClient, defineChain, http, type Hex } from "viem";
+import { createPublicClient, createWalletClient, defineChain, http, keccak256, toHex, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { ApprovalAuthority, PolicyEngine } from "@mobile-web3/policy-ifc";
 import { ConversionCoordinator, InMemoryValueApp, ReceiptIssuer, verifyReceipt, type OkrwPoolSettler } from "@mobile-web3/app2app";
-import { OKRW_CONVERSION_POOL_ABI, OkrwConversionPoolClient, conversionIdFromKey, ONE_OKRW_WEI } from "@mobile-web3/web3-settlement";
+import {
+  OKRW_CONVERSION_POOL_ABI, OWNER_APPROVAL_COMPONENTS, OkrwConversionPoolClient, conversionIdFromKey, ONE_OKRW_WEI,
+  type OwnerApprovalRequest, type SignedOwnerApproval,
+} from "@mobile-web3/web3-settlement";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const artifact = resolve(process.env.FOUNDRY_OUT ?? resolve(here, "../../../../contracts/out"), "OkrwConversionPool.sol/OkrwConversionPool.json");
@@ -22,11 +25,15 @@ const foundryAnvil = resolve(homedir(), ".foundry/bin/anvil");
 const anvilBin = existsSync(foundryAnvil) ? foundryAnvil : "anvil";
 const hasAnvil = existsSync(foundryAnvil) || spawnSync("anvil", ["--version"], { stdio: "ignore" }).status === 0;
 const canRun = existsSync(artifact) && hasAnvil;
+if (!canRun && process.env.REQUIRE_ANVIL_E2E === "1") {
+  throw new Error("REQUIRE_ANVIL_E2E=1 but anvil or the compiled pool contract is missing. Install Foundry and run: cd contracts && forge build");
+}
 
-// Anvil public dev keys #0 (issuer), #1 (coordinator), #2 (payer).
+// Anvil public dev keys #0 (issuer), #1 (coordinator), #2 (payer), #3 (owner).
 const ISSUER_KEY: Hex = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
 const COORD_KEY: Hex = "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
 const PAYER_KEY: Hex = "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a";
+const OWNER_KEY: Hex = "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6";
 const W = ONE_OKRW_WEI;
 const USER = "user-e2e";
 
@@ -43,6 +50,24 @@ describe.skipIf(!canRun)("ConversionCoordinator × OkrwConversionPool on anvil (
   const coordAcct = privateKeyToAccount(COORD_KEY);
   const payer = privateKeyToAccount(PAYER_KEY);
   const recipient = "0x00000000000000000000000000000000000c0de1" as const;
+
+  const owner = privateKeyToAccount(OWNER_KEY);
+  /** Approvals the owner signed, by conversion id. The coordinator only looks them up; it cannot create one. */
+  const ownerApprovals = new Map<Hex, SignedOwnerApproval>();
+  async function ownerSigns(r: Pick<OwnerApprovalRequest, "conversionId" | "quoteId" | "recipient" | "amountOutWei">, amountIn: bigint) {
+    const partnerIdHash = keccak256(toHex("app.starlight.quest.anvil"));
+    const message = {
+      conversionId: r.conversionId, quoteHash: keccak256(toHex(r.quoteId)), partnerIdHash,
+      owner: owner.address, agent: payer.address, agentIdHash: keccak256(toHex("agent-e2e")), direction: 0,
+      amountIn, amountOut: r.amountOutWei, recipient: r.recipient,
+      nonce: BigInt(r.conversionId), deadline: BigInt(Math.floor(Date.now() / 1000) + 120),
+    };
+    const signature = await owner.signTypedData({
+      domain: { name: "MobileWeb3App2App", version: "1", chainId: chain.id, verifyingContract: pool, salt: partnerIdHash },
+      types: { OwnerApproval: OWNER_APPROVAL_COMPONENTS }, primaryType: "OwnerApproval", message,
+    });
+    ownerApprovals.set(r.conversionId, { message, signature });
+  }
 
   let pc: ReturnType<typeof createPublicClient>;
   let pool: `0x${string}`;
@@ -79,7 +104,7 @@ describe.skipIf(!canRun)("ConversionCoordinator × OkrwConversionPool on anvil (
     coordinator = new ConversionCoordinator({
       receiptIssuer,
       policyEvaluator: { evaluate: (req) => policy.evaluateActionPolicy(req) },
-      settler: poolClient.toOkrwPoolSettler() as unknown as OkrwPoolSettler,
+      settler: poolClient.toOkrwPoolSettler({ getOwnerApproval: (r) => ownerApprovals.get(r.conversionId) }) as unknown as OkrwPoolSettler,
     });
     app = new InMemoryValueApp({
       appId: "app.starlight.quest.anvil", displayName: "Starlight Quest (anvil)", assetSymbol: "GOLD",
@@ -106,6 +131,8 @@ describe.skipIf(!canRun)("ConversionCoordinator × OkrwConversionPool on anvil (
     const payload = coordinator.buildConsentPayload(quote, recipient);
     const token = await authority.issueOneTimeApproval({ actionType: "payment", action: "value.convert", callerAgentId: "owner", recipient, payload, ttlSeconds: 120 });
     const idem = key("out");
+    expect(token.message.conversionId).not.toBe(conversionIdFromKey(idem));
+    await ownerSigns({ conversionId: conversionIdFromKey(idem), quoteId: quote.quoteId, recipient, amountOutWei: quote.amountOutOkrwMinor }, quote.amountIn);
     const r = await coordinator.convert({ appId: app.manifest.appId, quoteId: quote.quoteId, recipient, callerAgentId: "owner", idempotencyKey: idem, approvalToken: token });
     expect(r.ok, JSON.stringify(r, (_k, v) => (typeof v === "bigint" ? v.toString() : v))).toBe(true);
     if (!r.ok) return;
@@ -118,6 +145,19 @@ describe.skipIf(!canRun)("ConversionCoordinator × OkrwConversionPool on anvil (
     const bal = await app.getBalance(USER);
     expect(bal.available).toBe(47_500n);
     expect(bal.held).toBe(0n);
+  }, 60_000);
+
+  it("outbound without the owner's EIP-712 approval pays nothing, even with a valid coordinator token", async () => {
+    const before = await pc.getBalance({ address: recipient });
+    const quote = await app.getQuote({ userId: USER, amountIn: 100n });
+    const payload = coordinator.buildConsentPayload(quote, recipient);
+    const token = await authority.issueOneTimeApproval({ actionType: "payment", action: "value.convert", callerAgentId: "owner", recipient, payload, ttlSeconds: 120 });
+    const idem = key("out-unsigned");
+    const r = await coordinator.convert({ appId: app.manifest.appId, quoteId: quote.quoteId, recipient, callerAgentId: "owner", idempotencyKey: idem, approvalToken: token });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain("OWNER_APPROVAL_REQUIRED");
+    expect(await pc.getBalance({ address: recipient })).toBe(before);
+    expect((await poolClient.getOutboundStatus(conversionIdFromKey(idem))).isSettled).toBe(false);
   }, 60_000);
 
   it("inbound: on-chain depositInbound escrow → app credit base+bonus → releaseInbound", async () => {

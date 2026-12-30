@@ -62,7 +62,7 @@ This section is informative and describes this repository at the time of writing
 | :--- | :--- |
 | Schemas, EIP-712 signing, mandates, webhook HMAC | Reference library in `packages/protocol`. State is in memory |
 | Partner HTTP API | Reference server in `packages/conformance`. Not deployable as is |
-| On-chain settlement | `OkrwConversionPool` verifies `OwnerApproval` for outbound conversions, on a local chain only. Mandates, `Revocation` messages and owner-signed inbound conversions are not verified on-chain |
+| On-chain settlement | `OkrwConversionPool` verifies `OwnerApproval` for outbound conversions, on local chains and Maroo testnet only. Mandates, `Revocation` messages and owner-signed inbound conversions are not verified on-chain |
 | MCP and A2A packages | Use the v1 EIP-712 owner approval envelope; do not claim partner HTTP conformance |
 | x402 v2 | Local native-coin demo, separate from owner approval |
 | ERC-8004 | Optional metadata only. The standard is a draft |

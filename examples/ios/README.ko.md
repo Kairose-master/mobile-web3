@@ -4,7 +4,7 @@
 
 AI 에이전트는 전환을 요청할 수만 있고 승인은 소유자의 지갑에서만 할 수 있음을 네이티브 SwiftUI 앱 두 개로 보여 줍니다. 첫 번째 요청은 거절합니다. 두 번째 요청은 지갑에서 승인하고 서명해 로컬 Anvil 체인에서 정산합니다. 같은 서명을 다시 쓰면 `NonceAlreadyUsed`로 거부됩니다.
 
-> **로컬 데모 전용입니다.** iOS 시뮬레이터와 로컬 Anvil, 데모용 키로 실행하며 실제 자금은 오가지 않습니다. "AI 에이전트"는 LLM이 아니라 정해진 동작을 실행하는 버튼입니다.
+> **`pnpm demo:ios`는 로컬 전용입니다.** iOS 시뮬레이터와 로컬 Anvil, 데모용 키로 실행하며 실제 자금은 오가지 않고, 네트워크를 바꾸는 옵션도 없습니다. "AI 에이전트"는 LLM이 아니라 정해진 동작을 실행하는 버튼입니다. Maroo 테스트넷에서 정산하려면 LLM 에이전트 버전을 사용하세요. [Maroo 테스트넷에서 실행하기](#maroo-테스트넷에서-실행하기)를 참고하세요.
 
 ## 실행하기
 
@@ -66,6 +66,59 @@ pnpm demo:ios --manual --record out.mp4
 ### 종료할 때 정리하는 것
 
 성공하거나 실패하거나 Ctrl+C를 누르면 서버, Anvil, UI 테스트, 녹화를 종료하고 임시 빌드 디렉터리를 삭제합니다. 시뮬레이터는 이 명령이 부팅한 경우에만 종료하고, 이 명령이 만든 경우에만 삭제합니다. 이미 실행 중이던 시뮬레이터에서는 데모 앱만 닫고 설치된 상태로 둡니다. 의존성과 `dist/`, `contracts/out/` 빌드 결과는 저장소에 남으며 Git에서는 무시됩니다.
+
+## Maroo 테스트넷에서 실행하기
+
+`pnpm demo:ios`와 `server/run.ts`는 항상 Anvil을 시작합니다. Maroo에서는 [LLM 에이전트 데모](../llm-agent/README.md)를 사용합니다. 이 데모의 서버는 포트 8788에서 같은 `/demo` API를 제공하고, 채팅 앱이 MW3 Partner를 대신합니다.
+
+> **지갑을 Maroo용으로 빌드하세요.** MW3 Wallet은 빌드할 때 정한 체인 하나에만 서명합니다. 기본값은 로컬 Anvil(체인 `31337`)입니다. `AppB/build.sh`를 실행할 때 `MW3_WALLET_NETWORK=maroo`를 지정하면 Maroo 테스트넷(체인 `4100101`)에만 서명하고 화면에도 Maroo 테스트넷으로 표시하는 지갑이 만들어집니다. 어느 빌드든 다른 체인의 요청은 거부하며, 요청으로 이 설정을 바꿀 수 없습니다. 소스는 수정하지 않아도 됩니다.
+
+추가로 필요한 것:
+
+- `qwen2.5:3b`를 받은 [Ollama](https://ollama.com) 또는 다른 OpenAI 호환 엔드포인트
+- `MAROO_COORDINATOR_ADDRESS`와 `MAROO_COORDINATOR_PRIVATE_KEY`가 있는 `~/.mobile-web3/maroo-testnet.env`(권한 `600`). 이 계정은 풀의 코디네이터여야 하고 가스로 쓸 tOKRW가 있어야 합니다.
+- 풀의 충분한 tOKRW 잔액. 기본 풀 [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF)에는 2026-12-30 테스트 실행 후 0.8 tOKRW가 남아 있었으므로 먼저 잔액을 확인하세요.
+
+서버는 셸이나 env 파일의 `MAROO_CONVERSION_POOL_ADDRESS`, `pnpm maroo:deploy`가 남긴 로컬 기록, 위의 기본 풀 순서로 풀을 선택합니다. 예전 설정이 남아 있으면 [폐기한 컨트랙트](../../docs/deployments/maroo-testnet.md#old-contract-retired)가 선택될 수 있으므로 아래 명령에서는 주소를 직접 지정합니다.
+
+포트 8788을 쓰는 다른 데모를 종료한 뒤 실행하세요.
+
+```bash
+ollama pull qwen2.5:3b
+pnpm install && pnpm build
+MAROO_CONVERSION_POOL_ADDRESS=0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF \
+  pnpm demo:llm-agent --network maroo
+```
+
+서버가 `contract=0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`를 출력하는지 확인하세요.
+
+두 번째 터미널에서 iOS 17 이상 시뮬레이터를 골라 두 앱을 설치합니다.
+
+```bash
+xcrun simctl list devices available
+xcrun simctl boot <SIMULATOR_UDID>            # 이미 부팅했다면 생략
+open -a Simulator
+examples/llm-agent/ios/build.sh <SIMULATOR_UDID>
+MW3_WALLET_NETWORK=maroo examples/ios/AppB/build.sh <SIMULATOR_UDID>
+```
+
+지갑 빌드가 끝나면 `signs only for Maroo testnet, chain 4100101`이 출력되고, 앱 상단에는 "DEMO KEY - Maroo testnet only"가 표시됩니다.
+
+| `MW3_WALLET_NETWORK` | 지갑이 서명하는 유일한 체인 |
+| --- | --- |
+| 지정하지 않음 또는 `anvil` | 로컬 Anvil, 체인 `31337` |
+| `maroo` | Maroo 테스트넷, 체인 `4100101` |
+
+다른 값을 지정하면 빌드가 중단됩니다. 두 빌드는 앱 ID가 같아서 하나를 설치하면 다른 하나를 대체합니다. Anvil용으로 되돌리려면 변수 없이 `AppB/build.sh`를 다시 실행하세요. `pnpm demo:ios`와 `integration/build-all.sh`는 항상 Anvil용 지갑을 빌드합니다.
+
+MW3 Wallet을 먼저 열어 주소를 등록한 다음 **MW3 AI Agent**를 여세요. 10포인트를 0.5 tOKRW로 바꾸는 것처럼 작은 금액을 요청하고 지갑에서 승인합니다. 승인할 때마다 실제 테스트넷 트랜잭션을 보내며, 풀의 `maxPerTx`와 가용 잔액이 적용됩니다.
+
+| 명령 | 기본 네트워크 | 다른 네트워크 |
+| --- | --- | --- |
+| `pnpm demo:ios` | 로컬 Anvil | 없음 |
+| `pnpm demo:llm-agent` | Maroo 테스트넷 | `--network anvil` 또는 `MW3_NETWORK=anvil` |
+
+**이전 컨트랙트의 과거 기록입니다.** 메인테이너가 Maroo 테스트넷에서 iOS 앱 두 개 사이의 정산을 확인했습니다: [`0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), 블록 22394. 40포인트를 2 tOKRW로 바꾼 이 정산은 [이전 컨트랙트](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), 즉 구버전(서명 없는 settle 포함, 폐기)에서 실행했습니다. 현재 풀에서 iOS 앱으로 정산한 기록은 없습니다. [배포 기록](../../docs/deployments/maroo-testnet.md#ios-app-to-app-settlement-old-contract)을 참고하세요.
 
 ## 문제 해결
 

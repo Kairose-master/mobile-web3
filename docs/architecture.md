@@ -181,7 +181,9 @@ The coordinator moves OKRW through the `OkrwPoolSettler` interface.
 | `SimulatorPoolSettler` over `MarooLocalSimulatorAdapter` | `demo`, `web3-settlement` | In memory |
 | `OkrwConversionPoolClient.toOkrwPoolSettler()` | `web3-settlement` | An EVM chain; tested on Anvil |
 
-The on-chain adapter's status lookup does not match the interface yet: it returns `{ isSettled, recipient, amount }` where the coordinator expects `{ status, txHash }`. Without a wrapper, a failed outbound settlement stays pending and `reconcileOutbound` cannot resolve it.
+The on-chain adapter needs `getOwnerApproval` for a new outbound payment. The coordinator also verifies a v1 EIP-712 approval, but its signed conversion ID comes from the quote, whereas the adapter derives its ID from the idempotency key. The pool approval must also use the actual chain and pool address and express the payout in wei. The coordinator does not forward or rewrite its approval; the callback must return an owner-signed approval bound to the same conversion and the pool's expected fields. If none is supplied, settlement fails with `OWNER_APPROVAL_REQUIRED`; there is no unsigned fallback.
+
+The adapter's status lookup does not match the interface yet: it returns `{ isSettled, recipient, amount }` where the coordinator expects `{ status, txHash }`. Without a wrapper, a failed outbound settlement stays pending and `reconcileOutbound` cannot resolve it.
 
 ### Pool contract
 
@@ -190,10 +192,10 @@ The on-chain adapter's status lookup does not match the interface yet: it return
 | Role | Functions |
 | :--- | :--- |
 | Issuer (fixed at deployment) | `fund`, `withdraw`, `setCoordinator`, `setMaxPerTx`, `setPaused` |
-| Coordinator | `settle`, `releaseInbound`, `refundInbound` |
+| Coordinator | `settleOutboundWithOwnerApproval`, `releaseInbound`, `refundInbound` |
 
 ```
-Outbound   settle(conversionId, recipient, amount)
+Outbound   settleOutboundWithOwnerApproval(approval, signature)
 
 Inbound    depositInbound(conversionId, payer)     None -> Escrowed
              |- releaseInbound(conversionId)       Escrowed -> Released (joins pool liquidity)
@@ -201,8 +203,11 @@ Inbound    depositInbound(conversionId, payer)     None -> Escrowed
 ```
 
 - Escrowed funds are excluded from liquidity, so they cannot be withdrawn or paid out.
-- Each conversion ID works once. A repeat reverts with `DuplicateConversion`.
-- State is recorded before OKRW is sent, and `withdraw`, `settle` and the escrow functions are guarded against reentrancy.
+- Every outbound payment needs an EIP-712 signature from `approval.owner`, and only the coordinator can submit it. The signature covers all approval fields, and its domain binds the chain, contract and partner.
+- `approval.agent` is signed but is not compared with the caller, because the agent requests conversions and has no authority to settle them.
+- The contract does not know which owner belongs to which account or quote. It trusts the coordinator for that.
+- Each conversion ID works once. A repeat reverts with `DuplicateConversion`. Each owner nonce also works once.
+- State is recorded before OKRW is sent, and `withdraw`, `settleOutboundWithOwnerApproval` and the escrow functions are guarded against reentrancy.
 
 ---
 
@@ -305,7 +310,7 @@ Reading or canceling a task is limited to the agent that created it. Conversion 
 | Environment | Coverage |
 | :--- | :--- |
 | Anvil (local EVM) | Pool settlement, escrow release and refund, coordinator conversions, and x402 from the 402 response to the paid response |
-| Maroo testnet | [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732) deployed and source-verified on chain ID `4100101`. Owner-approved outbound settlement, replay refusal and level 1 conformance ran there; see the [deployment record](./deployments/maroo-testnet.md). Escrow, inbound conversions and x402 have not run there. Read-only checks of balance and ERC-8004 registry code ran before the 2026-12-30 reset |
+| Maroo testnet | [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF) deployed and source-verified on chain ID `4100101`. Owner-approved outbound settlement and replay refusal ran there. Level 1 conformance ran only on the old, retired contract; see the [deployment record](./deployments/maroo-testnet.md). Escrow, inbound conversions and x402 have not run on Maroo testnet. Read-only checks of balance and ERC-8004 registry code ran before the 2026-12-30 reset |
 | In memory | Partner apps, ledgers, the MCP runtime and the mock phone |
 
 The Anvil tests are skipped if `anvil` or the compiled contract artifacts are missing.
@@ -340,7 +345,7 @@ The packages share the v1 owner approval envelope. This table shows where other 
 | `@mobile-web3/mcp-server` | MCP binding | v1 EIP-712 `approval`; simulation ledger and tool-specific errors |
 | `@mobile-web3/a2a` | A2A binding | v1 EIP-712 owner approval inside an Ed25519 transport envelope |
 | `@mobile-web3/web3-settlement` | Settlement; optional x402 payments | x402 is separate from owner approval |
-| `OkrwConversionPool.sol` | On-chain settlement and escrow | The owner-approved outbound entry point verifies EIP-712; inbound escrow is separate |
+| `OkrwConversionPool.sol` | On-chain settlement and escrow | Verifies the EIP-712 approval for outbound payments, but trusts its coordinator to match the owner and quote. Inbound approvals are not verified |
 
 The closest lifecycle states are:
 

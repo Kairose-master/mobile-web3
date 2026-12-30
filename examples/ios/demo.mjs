@@ -365,7 +365,8 @@ async function buildPackagesAndContracts() {
   await run("Compiling the contract", existsSync(forge) ? forge : "forge", ["build"], { cwd: join(ROOT, "contracts") });
 }
 
-const buildEnv = () => ({ MW3_BUILD_ROOT: tempDir, MW3_SERVER: SERVER });
+// This demo always settles on Anvil, so ignore any MW3_WALLET_NETWORK in the shell.
+const buildEnv = () => ({ MW3_BUILD_ROOT: tempDir, MW3_SERVER: SERVER, MW3_WALLET_NETWORK: "anvil" });
 
 async function buildApps(manual) {
   for (const [app, name] of [["AppA", "MW3 Partner"], ["AppB", "MW3 Wallet"]]) {

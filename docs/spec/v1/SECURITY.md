@@ -63,7 +63,8 @@ An agent with shell or file access can bypass key separation if it can read the 
 **Remaining risk.**
 
 - A relayer can always refuse service.
-- In `OkrwConversionPool`, the coordinator can call `settle` without an owner signature. A stolen coordinator key can therefore pay out pool liquidity up to `maxPerTx` for each call, until the issuer pauses the contract. The signed path protects the owner's terms, not the issuer's pool. Production designs should remove the unsigned path or restrict it, for example with a multisignature and a cumulative limit.
+- `OkrwConversionPool` pays out only against an EIP-712 signature from the approval's owner, so a stolen coordinator key cannot change the terms an owner signed. It does not protect the issuer's pool: the contract has no list of owners, so an attacker with the coordinator key can sign an approval with a new key of their own and pay out up to `maxPerTx` for each call, until the issuer pauses the contract. Production designs should add controls such as a multisignature coordinator, an owner registry or partner-signed quotes, and a cumulative limit.
+- The [current Maroo testnet pool](../../deployments/maroo-testnet.md) has no unsigned `settle` function. The [old contract](../../deployments/maroo-testnet.md#old-contract-retired) is retired in this repository but still exists on-chain, and its coordinator can still pay without any owner signature. Do not use or fund it.
 
 ### Signature replay across conversions, partners and chains
 
@@ -188,7 +189,7 @@ On-chain data cannot be erased. Owners should be told before they first settle o
 | :--- | :--- |
 | The reference server has no caller authentication by default, keeps state in memory, does not retry webhooks and has no audit log | Not deployable as is |
 | Mandate limits are tracked in one process | Limits can be exceeded when several instances run |
-| The contract accepts unsigned `settle` calls from its coordinator | See [Compromised relayer or coordinator](#compromised-relayer-or-coordinator) |
+| The contract does not check that an approval's owner is a known account | See [Compromised relayer or coordinator](#compromised-relayer-or-coordinator) |
 | `OwnerApproval` for inbound conversions is not verified on-chain | The deposit itself is the owner's on-chain act |
 | Smart contract wallets (ERC-1271) are not supported | Owners cannot use multisignature approval |
 | MCP and A2A use v1 EIP-712 owner approvals but are not partner HTTP servers | The partner HTTP conformance suite does not certify these transports |
