@@ -1,6 +1,6 @@
 # iOS two-app demo: build, run, and record
 
-This guide covers building, testing and recording. For an overview, the app interface and limitations, start with the [iOS demo README](../README.md).
+To run the whole demo with one command, use `pnpm demo:ios` as described in the [iOS demo README](../README.md). This guide is for running each stage separately, for example while changing the apps or the UI test.
 
 This directory drives two real iOS Simulator apps through the owner-approval flow:
 
@@ -40,6 +40,8 @@ Run all commands from the repository root.
 
    `build-all.sh` passes the simulator's UDID to each app's `build.sh`, which installs the app after building it. To build without installing, run `AppA/build.sh` and `AppB/build.sh` with no argument.
 
+   Unless `MW3_BUILD_ROOT` is set, `AppB/build.sh` also rewrites the tracked `AppB/THIRD_PARTY_LICENSES.txt`. Commit that file if a dependency update changes it.
+
 2. Start the demo server in a second terminal and leave it running:
 
    ```bash
@@ -68,7 +70,7 @@ The test reads balances directly from `GET /demo/state`, separately from what th
 
 ## Output
 
-Everything is written under `/tmp/mobile-web3-ios-build/integration/`:
+Everything is written under `$TMPDIR/mobile-web3-ios-build/integration/`, or `$MW3_BUILD_ROOT/integration/` if you set it:
 
 | Path | Contents |
 | --- | --- |
@@ -90,6 +92,7 @@ avconvert --source demo.mov --output demo-trimmed.mov \
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `MW3_BUILD_ROOT` | `$TMPDIR/mobile-web3-ios-build` | Build and output directory; use the same value for every script |
 | `MW3_PAUSE` | `2.5` | Seconds to pause before each tap and on each result |
 | `MW3_SERVER` | `http://127.0.0.1:8788` | Server used by the test's checks; the apps always use the default |
 | `MW3_SIM_NAME` | `mobile-web3 Demo` | Simulator to find by name |

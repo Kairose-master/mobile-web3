@@ -1,0 +1,128 @@
+**언어:** [English](./README.md) | 한국어
+
+# iOS 소유자 승인 데모
+
+AI 에이전트는 전환을 요청할 수만 있고 승인은 소유자의 지갑에서만 할 수 있음을 네이티브 SwiftUI 앱 두 개로 보여 줍니다. 첫 번째 요청은 거절합니다. 두 번째 요청은 지갑에서 승인하고 서명해 로컬 Anvil 체인에서 정산합니다. 같은 서명을 다시 쓰면 `NonceAlreadyUsed`로 거부됩니다.
+
+> **로컬 데모 전용입니다.** iOS 시뮬레이터와 로컬 Anvil, 데모용 키로 실행하며 실제 자금은 오가지 않습니다. "AI 에이전트"는 LLM이 아니라 정해진 동작을 실행하는 버튼입니다.
+
+## 실행하기
+
+필요한 것:
+
+- Apple Silicon Mac
+- [Xcode](https://apps.apple.com/app/xcode/id497799835)(한 번 이상 실행한 상태)와 iOS 17 이상 시뮬레이터 런타임
+- [Node.js](https://nodejs.org/) 22.13 이상, [pnpm](https://pnpm.io/installation) 10 이상
+- [Foundry](https://getfoundry.sh/)(`anvil`, `forge`)
+
+```bash
+git clone https://github.com/Kairose-master/mobile-web3.git
+cd mobile-web3
+pnpm install
+pnpm demo:ios
+```
+
+이 명령은 먼저 필요한 도구를 확인하고, 빠진 것이 있으면 해결 방법을 알려 줍니다. 이어서 필요하면 의존성을 설치하고, 전체를 빌드하고, 시뮬레이터를 부팅하고, 로컬 체인과 서버를 시작한 뒤 UI 테스트로 전체 과정을 실행합니다. Apple 개발자 계정은 필요 없습니다.
+
+성공하면 마지막에 정산 트랜잭션과 재사용 거부 결과가 나옵니다.
+
+```text
+==> Demo passed
+Rejected:        first request; nothing was signed and no balance changed
+Settled:         0x… (block 3, local Anvil)
+Replay refused:  NonceAlreadyUsed (reverted transaction 0x…)
+```
+
+모든 단계가 통과해야만 종료 코드가 0입니다. 이 모드에서는 시뮬레이터 창을 열지 않습니다. 화면을 보려면 Device Hub나 Simulator를 직접 여세요.
+
+### 직접 조작하기
+
+```bash
+pnpm demo:ios --manual
+```
+
+Device Hub(Xcode 27) 또는 Simulator(이전 Xcode)를 연 다음, **MW3 Wallet**을 먼저 실행해 주소를 등록하고 **MW3 Partner**를 실행합니다. 터미널에 나오는 순서대로 진행하고, 끝나면 Ctrl+C를 누르세요.
+
+### 영상 녹화하기
+
+```bash
+pnpm demo:ios --record out.mp4
+pnpm demo:ios --manual --record out.mp4
+```
+
+경로는 명령을 실행한 디렉터리를 기준으로 합니다. 이미 있는 파일은 덮어쓰지 않습니다. 자동 실행을 녹화하면 UI 테스트가 준비되는 시간도 앞부분에 들어가므로, 필요하면 잘라 내세요. 직접 조작할 때 Ctrl+C를 누르면 영상 저장을 마친 뒤 종료합니다. 실행에 실패해도 그때까지 녹화한 파일은 남지만, 완료된 데모 영상은 아닙니다.
+
+### 옵션
+
+| 옵션 또는 환경 변수 | 용도 |
+| --- | --- |
+| `--manual` | Ctrl+C를 누를 때까지 앱을 직접 조작 |
+| `--record <file.mp4>` | 시뮬레이터 화면 녹화 |
+| `--help` | 사용법 표시 |
+| `MW3_UDID` | 특정 시뮬레이터 사용 |
+| `MW3_SIM_NAME` | 이 이름의 시뮬레이터 재사용(기본값 `mobile-web3 Demo`) |
+| `MW3_PAUSE` | 자동 실행 시 탭하기 전 대기 시간(초, 기본값 `2.5`) |
+
+### 종료할 때 정리하는 것
+
+성공하거나 실패하거나 Ctrl+C를 누르면 서버, Anvil, UI 테스트, 녹화를 종료하고 임시 빌드 디렉터리를 삭제합니다. 시뮬레이터는 이 명령이 부팅한 경우에만 종료하고, 이 명령이 만든 경우에만 삭제합니다. 이미 실행 중이던 시뮬레이터에서는 데모 앱만 닫고 설치된 상태로 둡니다. 의존성과 `dist/`, `contracts/out/` 빌드 결과는 저장소에 남으며 Git에서는 무시됩니다.
+
+## 문제 해결
+
+- **첫 부팅이 느립니다.** 새 시뮬레이터는 첫 부팅에 몇 분이 걸릴 수 있고, 메모리가 8GB인 Mac에서는 더 오래 걸립니다. 명령은 진행 상황을 표시하며 최대 20분 동안 기다립니다. 실행할 때마다 첫 부팅을 반복하지 않으려면 데모가 재사용할 시뮬레이터를 만들어 두세요.
+
+  ```bash
+  xcrun simctl create "mobile-web3 Demo" "iPhone 17 Pro"
+  ```
+
+- **시뮬레이터가 느리거나 시간이 초과됩니다.** 다른 앱과 시뮬레이터를 닫고 다시 실행하세요. 두 번째 실행부터는 대체로 더 빠릅니다.
+- **"Port 8788 is already in use"가 나옵니다.** 메시지에 포트를 사용하는 프로그램이 표시됩니다. 데모는 그 프로그램을 종료하지 않으므로 직접 닫고 다시 실행하세요. 두 앱에 이 포트가 고정되어 있어 Mac 한 대에서 데모를 하나만 실행할 수 있습니다. Anvil과 파트너 서버는 비어 있는 포트를 사용합니다.
+- **"No iOS 17 or later simulator runtime is installed"가 나옵니다.** `xcodebuild -downloadPlatform iOS`를 실행하세요.
+- **"Xcode is not ready"가 나옵니다.** Xcode를 한 번 실행한 뒤 `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer`를 실행하세요.
+- **직접 조작할 때 iPhone 화면이 보이지 않습니다.** Device Hub나 Simulator에서 터미널에 표시된 이름의 시뮬레이터를 선택하세요.
+- **`kill -9`로 강제 종료했습니다.** 이 경우에는 정리 작업을 할 수 없습니다. `lsof -nP -iTCP:8788 -sTCP:LISTEN`과 `pgrep -fl anvil`로 남은 프로세스를 확인하세요.
+
+## 동작 방식
+
+```text
+                 mw3-wallet://approve (quote)
+  +-------------+ ---------------------------> +-------------+
+  | MW3 Partner |                              | MW3 Wallet  |
+  |   (App A)   | <--------------------------- |   (App B)   |
+  +-------------+  mw3-partner://callback      +-------------+
+         |         (signature or rejection)           |
+         | HTTP: state, request,                      | HTTP: register
+         | submit, reject, replay                     | (address only)
+         v                                            v
+  +----------------------------------------------------------+
+  | Demo server, 127.0.0.1:8788                              |
+  |   calls the reference partner server for quotes and      |
+  |   conversions (HTTP, free local port)                    |
+  +----------------------------------------------------------+
+         | JSON-RPC: deploy, settle, replay, read balances
+         v
+  +----------------------------------------------------------+
+  | Anvil (free local port): OkrwConversionPool contract     |
+  +----------------------------------------------------------+
+```
+
+두 앱은 견적과 승인 결과를 URL 스킴으로만 주고받습니다. 두 앱 모두 데모 서버에도 직접 연결하지만, Anvil에는 연결하지 않습니다.
+
+1. MW3 Wallet이 데모용 키를 만들고 주소를 서버에 등록합니다.
+2. MW3 Partner가 20,000포인트를 1,000 OKRW로 바꾸는 견적을 요청하고, 그 견적으로 MW3 Wallet을 엽니다.
+3. 지갑은 화면에 표시하는 견적이 서명할 데이터와 같은지 확인합니다.
+4. 소유자가 **Reject**를 탭하면 아무것도 서명하지 않습니다. MW3 Partner가 요청을 취소하며 잔액은 바뀌지 않습니다.
+5. 소유자가 **Approve and sign**을 탭하면 지갑이 EIP-712 서명을 만들어 MW3 Partner로 돌려보냅니다.
+6. MW3 Partner가 승인을 제출하고, 서버가 `settleOutboundWithOwnerApproval`로 정산합니다.
+7. **Try replay**를 탭하면 서버가 같은 승인을 컨트랙트에 다시 보내고, 컨트랙트가 이를 거부합니다.
+
+URL 형식, 서버 API, 서명 라이브러리와 개별 테스트는 [영문 문서](./README.md#links-between-the-apps)를 참고하세요.
+
+## 한계
+
+- **시뮬레이터 전용입니다.** 빌드 스크립트는 실제 iPhone을 지원하지 않습니다.
+- **키는 데모용으로만 관리합니다.** Face ID나 암호 없이 탭만으로 서명하며, 키를 앱 메모리에 올립니다. 실제 자산에 사용하지 마세요.
+- **커스텀 URL 스킴으로는 어떤 앱이 요청했는지 증명할 수 없습니다.** 다른 앱이 같은 스킴을 등록할 수 있습니다.
+- **한 방향만 지원합니다.** 포인트를 OKRW로 바꾸는 전환만 보여 줍니다.
+- **상태는 임시로 저장됩니다.** 서버를 다시 시작하면 포인트와 Anvil 체인이 초기화됩니다. 재사용하는 시뮬레이터에는 지갑 키가 남습니다.
+- **가상의 파트너를 사용하며 외부 감사를 받지 않았습니다.** 자세한 내용은 [프로젝트 README](../../README.ko.md)를 참고하세요.
