@@ -1,0 +1,2981 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Proposed use-case examples (not protocol v1)",
+  "description": "Non-normative schema for the unsigned proposed.json samples only.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "useCase",
+        "note",
+        "quotes",
+        "approvals"
+      ],
+      "properties": {
+        "status": {
+          "const": "proposed"
+        },
+        "useCase": {
+          "const": "account-closure"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quotes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "quoteId",
+              "partnerId",
+              "messageType",
+              "terms",
+              "issuedAt",
+              "expiresAt",
+              "quoteHash"
+            ],
+            "properties": {
+              "status": {
+                "const": "proposed"
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "messageType": {
+                "const": "ProposedAccountClosure"
+              },
+              "terms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "closureId",
+                  "disposition",
+                  "currency",
+                  "amount",
+                  "destination",
+                  "recipient",
+                  "closeAccountAfterSettlement"
+                ],
+                "properties": {
+                  "closureId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "disposition": {
+                    "enum": [
+                      "refund",
+                      "transfer",
+                      "donate"
+                    ]
+                  },
+                  "currency": {
+                    "enum": [
+                      "KRW",
+                      "DEMO"
+                    ]
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/uintString"
+                  },
+                  "destination": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "recipient": {
+                    "$ref": "#/$defs/address"
+                  },
+                  "closeAccountAfterSettlement": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "issuedAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expiresAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "quoteHash": {
+                "$ref": "#/$defs/bytes32"
+              }
+            }
+          }
+        },
+        "approvals": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "partnerId",
+              "quoteId",
+              "typedData"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "typedData": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "types",
+                  "primaryType",
+                  "domain",
+                  "message"
+                ],
+                "properties": {
+                  "types": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "EIP712Domain",
+                      "ProposedAccountClosure"
+                    ],
+                    "properties": {
+                      "EIP712Domain": {
+                        "const": [
+                          {
+                            "name": "name",
+                            "type": "string"
+                          },
+                          {
+                            "name": "version",
+                            "type": "string"
+                          },
+                          {
+                            "name": "chainId",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "verifyingContract",
+                            "type": "address"
+                          },
+                          {
+                            "name": "salt",
+                            "type": "bytes32"
+                          }
+                        ]
+                      },
+                      "ProposedAccountClosure": {
+                        "const": [
+                          {
+                            "name": "quoteHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "partnerIdHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "signer",
+                            "type": "address"
+                          },
+                          {
+                            "name": "signerRole",
+                            "type": "string"
+                          },
+                          {
+                            "name": "closureId",
+                            "type": "string"
+                          },
+                          {
+                            "name": "disposition",
+                            "type": "string"
+                          },
+                          {
+                            "name": "currency",
+                            "type": "string"
+                          },
+                          {
+                            "name": "amount",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "destination",
+                            "type": "string"
+                          },
+                          {
+                            "name": "recipient",
+                            "type": "address"
+                          },
+                          {
+                            "name": "closeAccountAfterSettlement",
+                            "type": "bool"
+                          },
+                          {
+                            "name": "nonce",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "deadline",
+                            "type": "uint256"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "primaryType": {
+                    "const": "ProposedAccountClosure"
+                  },
+                  "domain": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "version",
+                      "chainId",
+                      "verifyingContract",
+                      "salt"
+                    ],
+                    "properties": {
+                      "name": {
+                        "const": "MobileWeb3App2AppProposed"
+                      },
+                      "version": {
+                        "const": "proposed"
+                      },
+                      "chainId": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "verifyingContract": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "salt": {
+                        "$ref": "#/$defs/bytes32"
+                      }
+                    }
+                  },
+                  "message": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "quoteHash",
+                      "partnerIdHash",
+                      "signer",
+                      "signerRole",
+                      "closureId",
+                      "disposition",
+                      "currency",
+                      "amount",
+                      "destination",
+                      "recipient",
+                      "closeAccountAfterSettlement",
+                      "nonce",
+                      "deadline"
+                    ],
+                    "properties": {
+                      "quoteHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "partnerIdHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "signer": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "signerRole": {
+                        "enum": [
+                          "owner",
+                          "customer",
+                          "company",
+                          "participant",
+                          "seller",
+                          "waitlisted_buyer"
+                        ]
+                      },
+                      "closureId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "disposition": {
+                        "enum": [
+                          "refund",
+                          "transfer",
+                          "donate"
+                        ]
+                      },
+                      "currency": {
+                        "enum": [
+                          "KRW",
+                          "DEMO"
+                        ]
+                      },
+                      "amount": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "destination": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "recipient": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "closeAccountAfterSettlement": {
+                        "type": "boolean"
+                      },
+                      "nonce": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "deadline": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "useCase",
+        "note",
+        "quotes",
+        "approvals"
+      ],
+      "properties": {
+        "status": {
+          "const": "proposed"
+        },
+        "useCase": {
+          "const": "agent-content-purchase"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quotes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "quoteId",
+              "partnerId",
+              "messageType",
+              "terms",
+              "issuedAt",
+              "expiresAt",
+              "quoteHash"
+            ],
+            "properties": {
+              "status": {
+                "const": "proposed"
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "messageType": {
+                "const": "ProposedContentPurchase"
+              },
+              "terms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "contentId",
+                  "currency",
+                  "amount",
+                  "recipient",
+                  "agentId",
+                  "usage",
+                  "allowAiInput",
+                  "allowRedistribution",
+                  "accessExpiresAt"
+                ],
+                "properties": {
+                  "contentId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "currency": {
+                    "enum": [
+                      "KRW",
+                      "DEMO"
+                    ]
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/uintString"
+                  },
+                  "recipient": {
+                    "$ref": "#/$defs/address"
+                  },
+                  "agentId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "usage": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "allowAiInput": {
+                    "type": "boolean"
+                  },
+                  "allowRedistribution": {
+                    "type": "boolean"
+                  },
+                  "accessExpiresAt": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "issuedAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expiresAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "quoteHash": {
+                "$ref": "#/$defs/bytes32"
+              }
+            }
+          }
+        },
+        "approvals": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "partnerId",
+              "quoteId",
+              "typedData"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "typedData": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "types",
+                  "primaryType",
+                  "domain",
+                  "message"
+                ],
+                "properties": {
+                  "types": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "EIP712Domain",
+                      "ProposedContentPurchase"
+                    ],
+                    "properties": {
+                      "EIP712Domain": {
+                        "const": [
+                          {
+                            "name": "name",
+                            "type": "string"
+                          },
+                          {
+                            "name": "version",
+                            "type": "string"
+                          },
+                          {
+                            "name": "chainId",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "verifyingContract",
+                            "type": "address"
+                          },
+                          {
+                            "name": "salt",
+                            "type": "bytes32"
+                          }
+                        ]
+                      },
+                      "ProposedContentPurchase": {
+                        "const": [
+                          {
+                            "name": "quoteHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "partnerIdHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "signer",
+                            "type": "address"
+                          },
+                          {
+                            "name": "signerRole",
+                            "type": "string"
+                          },
+                          {
+                            "name": "contentId",
+                            "type": "string"
+                          },
+                          {
+                            "name": "currency",
+                            "type": "string"
+                          },
+                          {
+                            "name": "amount",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "recipient",
+                            "type": "address"
+                          },
+                          {
+                            "name": "agentId",
+                            "type": "string"
+                          },
+                          {
+                            "name": "usage",
+                            "type": "string"
+                          },
+                          {
+                            "name": "allowAiInput",
+                            "type": "bool"
+                          },
+                          {
+                            "name": "allowRedistribution",
+                            "type": "bool"
+                          },
+                          {
+                            "name": "accessExpiresAt",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "nonce",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "deadline",
+                            "type": "uint256"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "primaryType": {
+                    "const": "ProposedContentPurchase"
+                  },
+                  "domain": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "version",
+                      "chainId",
+                      "verifyingContract",
+                      "salt"
+                    ],
+                    "properties": {
+                      "name": {
+                        "const": "MobileWeb3App2AppProposed"
+                      },
+                      "version": {
+                        "const": "proposed"
+                      },
+                      "chainId": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "verifyingContract": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "salt": {
+                        "$ref": "#/$defs/bytes32"
+                      }
+                    }
+                  },
+                  "message": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "quoteHash",
+                      "partnerIdHash",
+                      "signer",
+                      "signerRole",
+                      "contentId",
+                      "currency",
+                      "amount",
+                      "recipient",
+                      "agentId",
+                      "usage",
+                      "allowAiInput",
+                      "allowRedistribution",
+                      "accessExpiresAt",
+                      "nonce",
+                      "deadline"
+                    ],
+                    "properties": {
+                      "quoteHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "partnerIdHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "signer": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "signerRole": {
+                        "enum": [
+                          "owner",
+                          "customer",
+                          "company",
+                          "participant",
+                          "seller",
+                          "waitlisted_buyer"
+                        ]
+                      },
+                      "contentId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "currency": {
+                        "enum": [
+                          "KRW",
+                          "DEMO"
+                        ]
+                      },
+                      "amount": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "recipient": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "agentId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "usage": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "allowAiInput": {
+                        "type": "boolean"
+                      },
+                      "allowRedistribution": {
+                        "type": "boolean"
+                      },
+                      "accessExpiresAt": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "nonce": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "deadline": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "useCase",
+        "note",
+        "quotes",
+        "approvals"
+      ],
+      "properties": {
+        "status": {
+          "const": "proposed"
+        },
+        "useCase": {
+          "const": "agent-handover"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quotes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "quoteId",
+              "partnerId",
+              "messageType",
+              "terms",
+              "issuedAt",
+              "expiresAt",
+              "quoteHash"
+            ],
+            "properties": {
+              "status": {
+                "const": "proposed"
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "messageType": {
+                "const": "ProposedAgentHandover"
+              },
+              "terms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "handoverId",
+                  "oldAgentId",
+                  "newAgentId",
+                  "partners",
+                  "order"
+                ],
+                "properties": {
+                  "handoverId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "oldAgentId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "newAgentId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "partners": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "partnerId",
+                        "revokeMandateId",
+                        "revokeApprovalIds",
+                        "grantScopes",
+                        "currency",
+                        "maxPerRequest",
+                        "expiresAt"
+                      ],
+                      "properties": {
+                        "partnerId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "revokeMandateId": {
+                          "$ref": "#/$defs/bytes32"
+                        },
+                        "revokeApprovalIds": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/bytes32"
+                          },
+                          "uniqueItems": true
+                        },
+                        "grantScopes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "uniqueItems": true
+                        },
+                        "currency": {
+                          "enum": [
+                            "KRW",
+                            "DEMO"
+                          ]
+                        },
+                        "maxPerRequest": {
+                          "$ref": "#/$defs/uintString"
+                        },
+                        "expiresAt": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    }
+                  },
+                  "order": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "issuedAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expiresAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "quoteHash": {
+                "$ref": "#/$defs/bytes32"
+              }
+            }
+          }
+        },
+        "approvals": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "partnerId",
+              "quoteId",
+              "typedData"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "typedData": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "types",
+                  "primaryType",
+                  "domain",
+                  "message"
+                ],
+                "properties": {
+                  "types": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "EIP712Domain",
+                      "ProposedAgentHandover"
+                    ],
+                    "properties": {
+                      "EIP712Domain": {
+                        "const": [
+                          {
+                            "name": "name",
+                            "type": "string"
+                          },
+                          {
+                            "name": "version",
+                            "type": "string"
+                          },
+                          {
+                            "name": "chainId",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "verifyingContract",
+                            "type": "address"
+                          },
+                          {
+                            "name": "salt",
+                            "type": "bytes32"
+                          }
+                        ]
+                      },
+                      "ProposedAgentHandover": {
+                        "const": [
+                          {
+                            "name": "quoteHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "partnerIdHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "signer",
+                            "type": "address"
+                          },
+                          {
+                            "name": "signerRole",
+                            "type": "string"
+                          },
+                          {
+                            "name": "handoverId",
+                            "type": "string"
+                          },
+                          {
+                            "name": "oldAgentId",
+                            "type": "string"
+                          },
+                          {
+                            "name": "newAgentId",
+                            "type": "string"
+                          },
+                          {
+                            "name": "partnersHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "order",
+                            "type": "string"
+                          },
+                          {
+                            "name": "nonce",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "deadline",
+                            "type": "uint256"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "primaryType": {
+                    "const": "ProposedAgentHandover"
+                  },
+                  "domain": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "version",
+                      "chainId",
+                      "verifyingContract",
+                      "salt"
+                    ],
+                    "properties": {
+                      "name": {
+                        "const": "MobileWeb3App2AppProposed"
+                      },
+                      "version": {
+                        "const": "proposed"
+                      },
+                      "chainId": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "verifyingContract": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "salt": {
+                        "$ref": "#/$defs/bytes32"
+                      }
+                    }
+                  },
+                  "message": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "quoteHash",
+                      "partnerIdHash",
+                      "signer",
+                      "signerRole",
+                      "handoverId",
+                      "oldAgentId",
+                      "newAgentId",
+                      "partnersHash",
+                      "order",
+                      "nonce",
+                      "deadline"
+                    ],
+                    "properties": {
+                      "quoteHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "partnerIdHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "signer": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "signerRole": {
+                        "enum": [
+                          "owner",
+                          "customer",
+                          "company",
+                          "participant",
+                          "seller",
+                          "waitlisted_buyer"
+                        ]
+                      },
+                      "handoverId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "oldAgentId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "newAgentId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "partnersHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "order": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "nonce": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "deadline": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "useCase",
+        "note",
+        "quotes",
+        "approvals"
+      ],
+      "properties": {
+        "status": {
+          "const": "proposed"
+        },
+        "useCase": {
+          "const": "cancelled-seat-transfer"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quotes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "quoteId",
+              "partnerId",
+              "messageType",
+              "terms",
+              "issuedAt",
+              "expiresAt",
+              "quoteHash"
+            ],
+            "properties": {
+              "status": {
+                "const": "proposed"
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "messageType": {
+                "const": "ProposedSeatTransfer"
+              },
+              "terms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "eventId",
+                  "reservationId",
+                  "seatId",
+                  "currency",
+                  "amount",
+                  "facePrice",
+                  "seller",
+                  "buyer",
+                  "organizerApprovalRequired"
+                ],
+                "properties": {
+                  "eventId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "reservationId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "seatId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "currency": {
+                    "enum": [
+                      "KRW",
+                      "DEMO"
+                    ]
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/uintString"
+                  },
+                  "facePrice": {
+                    "$ref": "#/$defs/uintString"
+                  },
+                  "seller": {
+                    "$ref": "#/$defs/address"
+                  },
+                  "buyer": {
+                    "$ref": "#/$defs/address"
+                  },
+                  "organizerApprovalRequired": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "issuedAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expiresAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "quoteHash": {
+                "$ref": "#/$defs/bytes32"
+              }
+            }
+          }
+        },
+        "approvals": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "partnerId",
+              "quoteId",
+              "typedData"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "typedData": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "types",
+                  "primaryType",
+                  "domain",
+                  "message"
+                ],
+                "properties": {
+                  "types": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "EIP712Domain",
+                      "ProposedSeatTransfer"
+                    ],
+                    "properties": {
+                      "EIP712Domain": {
+                        "const": [
+                          {
+                            "name": "name",
+                            "type": "string"
+                          },
+                          {
+                            "name": "version",
+                            "type": "string"
+                          },
+                          {
+                            "name": "chainId",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "verifyingContract",
+                            "type": "address"
+                          },
+                          {
+                            "name": "salt",
+                            "type": "bytes32"
+                          }
+                        ]
+                      },
+                      "ProposedSeatTransfer": {
+                        "const": [
+                          {
+                            "name": "quoteHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "partnerIdHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "signer",
+                            "type": "address"
+                          },
+                          {
+                            "name": "signerRole",
+                            "type": "string"
+                          },
+                          {
+                            "name": "eventId",
+                            "type": "string"
+                          },
+                          {
+                            "name": "reservationId",
+                            "type": "string"
+                          },
+                          {
+                            "name": "seatId",
+                            "type": "string"
+                          },
+                          {
+                            "name": "currency",
+                            "type": "string"
+                          },
+                          {
+                            "name": "amount",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "facePrice",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "seller",
+                            "type": "address"
+                          },
+                          {
+                            "name": "buyer",
+                            "type": "address"
+                          },
+                          {
+                            "name": "organizerApprovalRequired",
+                            "type": "bool"
+                          },
+                          {
+                            "name": "nonce",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "deadline",
+                            "type": "uint256"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "primaryType": {
+                    "const": "ProposedSeatTransfer"
+                  },
+                  "domain": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "version",
+                      "chainId",
+                      "verifyingContract",
+                      "salt"
+                    ],
+                    "properties": {
+                      "name": {
+                        "const": "MobileWeb3App2AppProposed"
+                      },
+                      "version": {
+                        "const": "proposed"
+                      },
+                      "chainId": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "verifyingContract": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "salt": {
+                        "$ref": "#/$defs/bytes32"
+                      }
+                    }
+                  },
+                  "message": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "quoteHash",
+                      "partnerIdHash",
+                      "signer",
+                      "signerRole",
+                      "eventId",
+                      "reservationId",
+                      "seatId",
+                      "currency",
+                      "amount",
+                      "facePrice",
+                      "seller",
+                      "buyer",
+                      "organizerApprovalRequired",
+                      "nonce",
+                      "deadline"
+                    ],
+                    "properties": {
+                      "quoteHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "partnerIdHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "signer": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "signerRole": {
+                        "enum": [
+                          "owner",
+                          "customer",
+                          "company",
+                          "participant",
+                          "seller",
+                          "waitlisted_buyer"
+                        ]
+                      },
+                      "eventId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "reservationId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "seatId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "currency": {
+                        "enum": [
+                          "KRW",
+                          "DEMO"
+                        ]
+                      },
+                      "amount": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "facePrice": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "seller": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "buyer": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "organizerApprovalRequired": {
+                        "type": "boolean"
+                      },
+                      "nonce": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "deadline": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "useCase",
+        "note",
+        "quotes",
+        "approvals"
+      ],
+      "properties": {
+        "status": {
+          "const": "proposed"
+        },
+        "useCase": {
+          "const": "compensation-agreement"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quotes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "quoteId",
+              "partnerId",
+              "messageType",
+              "terms",
+              "issuedAt",
+              "expiresAt",
+              "quoteHash"
+            ],
+            "properties": {
+              "status": {
+                "const": "proposed"
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "messageType": {
+                "const": "ProposedCompensationAgreement"
+              },
+              "terms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "caseId",
+                  "remedy",
+                  "currency",
+                  "amount",
+                  "recipient",
+                  "waivesOtherClaims"
+                ],
+                "properties": {
+                  "caseId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "remedy": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "currency": {
+                    "enum": [
+                      "KRW",
+                      "DEMO"
+                    ]
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/uintString"
+                  },
+                  "recipient": {
+                    "$ref": "#/$defs/address"
+                  },
+                  "waivesOtherClaims": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "issuedAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expiresAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "quoteHash": {
+                "$ref": "#/$defs/bytes32"
+              }
+            }
+          }
+        },
+        "approvals": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "partnerId",
+              "quoteId",
+              "typedData"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "typedData": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "types",
+                  "primaryType",
+                  "domain",
+                  "message"
+                ],
+                "properties": {
+                  "types": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "EIP712Domain",
+                      "ProposedCompensationAgreement"
+                    ],
+                    "properties": {
+                      "EIP712Domain": {
+                        "const": [
+                          {
+                            "name": "name",
+                            "type": "string"
+                          },
+                          {
+                            "name": "version",
+                            "type": "string"
+                          },
+                          {
+                            "name": "chainId",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "verifyingContract",
+                            "type": "address"
+                          },
+                          {
+                            "name": "salt",
+                            "type": "bytes32"
+                          }
+                        ]
+                      },
+                      "ProposedCompensationAgreement": {
+                        "const": [
+                          {
+                            "name": "quoteHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "partnerIdHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "signer",
+                            "type": "address"
+                          },
+                          {
+                            "name": "signerRole",
+                            "type": "string"
+                          },
+                          {
+                            "name": "caseId",
+                            "type": "string"
+                          },
+                          {
+                            "name": "remedy",
+                            "type": "string"
+                          },
+                          {
+                            "name": "currency",
+                            "type": "string"
+                          },
+                          {
+                            "name": "amount",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "recipient",
+                            "type": "address"
+                          },
+                          {
+                            "name": "waivesOtherClaims",
+                            "type": "bool"
+                          },
+                          {
+                            "name": "nonce",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "deadline",
+                            "type": "uint256"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "primaryType": {
+                    "const": "ProposedCompensationAgreement"
+                  },
+                  "domain": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "version",
+                      "chainId",
+                      "verifyingContract",
+                      "salt"
+                    ],
+                    "properties": {
+                      "name": {
+                        "const": "MobileWeb3App2AppProposed"
+                      },
+                      "version": {
+                        "const": "proposed"
+                      },
+                      "chainId": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "verifyingContract": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "salt": {
+                        "$ref": "#/$defs/bytes32"
+                      }
+                    }
+                  },
+                  "message": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "quoteHash",
+                      "partnerIdHash",
+                      "signer",
+                      "signerRole",
+                      "caseId",
+                      "remedy",
+                      "currency",
+                      "amount",
+                      "recipient",
+                      "waivesOtherClaims",
+                      "nonce",
+                      "deadline"
+                    ],
+                    "properties": {
+                      "quoteHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "partnerIdHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "signer": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "signerRole": {
+                        "enum": [
+                          "owner",
+                          "customer",
+                          "company",
+                          "participant",
+                          "seller",
+                          "waitlisted_buyer"
+                        ]
+                      },
+                      "caseId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "remedy": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "currency": {
+                        "enum": [
+                          "KRW",
+                          "DEMO"
+                        ]
+                      },
+                      "amount": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "recipient": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "waivesOtherClaims": {
+                        "type": "boolean"
+                      },
+                      "nonce": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "deadline": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "useCase",
+        "note",
+        "quotes",
+        "approvals"
+      ],
+      "properties": {
+        "status": {
+          "const": "proposed"
+        },
+        "useCase": {
+          "const": "event-participation-reward"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quotes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "quoteId",
+              "partnerId",
+              "messageType",
+              "terms",
+              "issuedAt",
+              "expiresAt",
+              "quoteHash"
+            ],
+            "properties": {
+              "status": {
+                "const": "proposed"
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "messageType": {
+                "const": "ProposedParticipationReward"
+              },
+              "terms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "eventId",
+                  "participationId",
+                  "sharedFields",
+                  "dataRecipient",
+                  "purpose",
+                  "retentionDays",
+                  "marketingConsent",
+                  "currency",
+                  "amount",
+                  "rewardRecipient"
+                ],
+                "properties": {
+                  "eventId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "participationId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "sharedFields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "uniqueItems": true
+                  },
+                  "dataRecipient": {
+                    "$ref": "#/$defs/address"
+                  },
+                  "purpose": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "retentionDays": {
+                    "$ref": "#/$defs/uintString"
+                  },
+                  "marketingConsent": {
+                    "type": "boolean"
+                  },
+                  "currency": {
+                    "enum": [
+                      "KRW",
+                      "DEMO"
+                    ]
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/uintString"
+                  },
+                  "rewardRecipient": {
+                    "$ref": "#/$defs/address"
+                  }
+                }
+              },
+              "issuedAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expiresAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "quoteHash": {
+                "$ref": "#/$defs/bytes32"
+              }
+            }
+          }
+        },
+        "approvals": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "partnerId",
+              "quoteId",
+              "typedData"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "typedData": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "types",
+                  "primaryType",
+                  "domain",
+                  "message"
+                ],
+                "properties": {
+                  "types": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "EIP712Domain",
+                      "ProposedParticipationReward"
+                    ],
+                    "properties": {
+                      "EIP712Domain": {
+                        "const": [
+                          {
+                            "name": "name",
+                            "type": "string"
+                          },
+                          {
+                            "name": "version",
+                            "type": "string"
+                          },
+                          {
+                            "name": "chainId",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "verifyingContract",
+                            "type": "address"
+                          },
+                          {
+                            "name": "salt",
+                            "type": "bytes32"
+                          }
+                        ]
+                      },
+                      "ProposedParticipationReward": {
+                        "const": [
+                          {
+                            "name": "quoteHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "partnerIdHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "signer",
+                            "type": "address"
+                          },
+                          {
+                            "name": "signerRole",
+                            "type": "string"
+                          },
+                          {
+                            "name": "eventId",
+                            "type": "string"
+                          },
+                          {
+                            "name": "participationId",
+                            "type": "string"
+                          },
+                          {
+                            "name": "sharedFields",
+                            "type": "string[]"
+                          },
+                          {
+                            "name": "dataRecipient",
+                            "type": "address"
+                          },
+                          {
+                            "name": "purpose",
+                            "type": "string"
+                          },
+                          {
+                            "name": "retentionDays",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "marketingConsent",
+                            "type": "bool"
+                          },
+                          {
+                            "name": "currency",
+                            "type": "string"
+                          },
+                          {
+                            "name": "amount",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "rewardRecipient",
+                            "type": "address"
+                          },
+                          {
+                            "name": "nonce",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "deadline",
+                            "type": "uint256"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "primaryType": {
+                    "const": "ProposedParticipationReward"
+                  },
+                  "domain": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "version",
+                      "chainId",
+                      "verifyingContract",
+                      "salt"
+                    ],
+                    "properties": {
+                      "name": {
+                        "const": "MobileWeb3App2AppProposed"
+                      },
+                      "version": {
+                        "const": "proposed"
+                      },
+                      "chainId": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "verifyingContract": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "salt": {
+                        "$ref": "#/$defs/bytes32"
+                      }
+                    }
+                  },
+                  "message": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "quoteHash",
+                      "partnerIdHash",
+                      "signer",
+                      "signerRole",
+                      "eventId",
+                      "participationId",
+                      "sharedFields",
+                      "dataRecipient",
+                      "purpose",
+                      "retentionDays",
+                      "marketingConsent",
+                      "currency",
+                      "amount",
+                      "rewardRecipient",
+                      "nonce",
+                      "deadline"
+                    ],
+                    "properties": {
+                      "quoteHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "partnerIdHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "signer": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "signerRole": {
+                        "enum": [
+                          "owner",
+                          "customer",
+                          "company",
+                          "participant",
+                          "seller",
+                          "waitlisted_buyer"
+                        ]
+                      },
+                      "eventId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "participationId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "sharedFields": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "uniqueItems": true
+                      },
+                      "dataRecipient": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "purpose": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "retentionDays": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "marketingConsent": {
+                        "type": "boolean"
+                      },
+                      "currency": {
+                        "enum": [
+                          "KRW",
+                          "DEMO"
+                        ]
+                      },
+                      "amount": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "rewardRecipient": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "nonce": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "deadline": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "useCase",
+        "note",
+        "quotes",
+        "approvals"
+      ],
+      "properties": {
+        "status": {
+          "const": "proposed"
+        },
+        "useCase": {
+          "const": "group-order"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quotes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "quoteId",
+              "partnerId",
+              "messageType",
+              "terms",
+              "issuedAt",
+              "expiresAt",
+              "quoteHash"
+            ],
+            "properties": {
+              "status": {
+                "const": "proposed"
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "messageType": {
+                "const": "ProposedGroupOrder"
+              },
+              "terms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "orderId",
+                  "itemId",
+                  "quantity",
+                  "currency",
+                  "amount",
+                  "recipient",
+                  "minimumParticipants",
+                  "confirmationDeadline",
+                  "onFailure"
+                ],
+                "properties": {
+                  "orderId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "itemId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "quantity": {
+                    "$ref": "#/$defs/uintString"
+                  },
+                  "currency": {
+                    "enum": [
+                      "KRW",
+                      "DEMO"
+                    ]
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/uintString"
+                  },
+                  "recipient": {
+                    "$ref": "#/$defs/address"
+                  },
+                  "minimumParticipants": {
+                    "$ref": "#/$defs/uintString"
+                  },
+                  "confirmationDeadline": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "onFailure": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "issuedAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expiresAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "quoteHash": {
+                "$ref": "#/$defs/bytes32"
+              }
+            }
+          }
+        },
+        "approvals": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "partnerId",
+              "quoteId",
+              "typedData"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "typedData": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "types",
+                  "primaryType",
+                  "domain",
+                  "message"
+                ],
+                "properties": {
+                  "types": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "EIP712Domain",
+                      "ProposedGroupOrder"
+                    ],
+                    "properties": {
+                      "EIP712Domain": {
+                        "const": [
+                          {
+                            "name": "name",
+                            "type": "string"
+                          },
+                          {
+                            "name": "version",
+                            "type": "string"
+                          },
+                          {
+                            "name": "chainId",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "verifyingContract",
+                            "type": "address"
+                          },
+                          {
+                            "name": "salt",
+                            "type": "bytes32"
+                          }
+                        ]
+                      },
+                      "ProposedGroupOrder": {
+                        "const": [
+                          {
+                            "name": "quoteHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "partnerIdHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "signer",
+                            "type": "address"
+                          },
+                          {
+                            "name": "signerRole",
+                            "type": "string"
+                          },
+                          {
+                            "name": "orderId",
+                            "type": "string"
+                          },
+                          {
+                            "name": "itemId",
+                            "type": "string"
+                          },
+                          {
+                            "name": "quantity",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "currency",
+                            "type": "string"
+                          },
+                          {
+                            "name": "amount",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "recipient",
+                            "type": "address"
+                          },
+                          {
+                            "name": "minimumParticipants",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "confirmationDeadline",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "onFailure",
+                            "type": "string"
+                          },
+                          {
+                            "name": "nonce",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "deadline",
+                            "type": "uint256"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "primaryType": {
+                    "const": "ProposedGroupOrder"
+                  },
+                  "domain": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "version",
+                      "chainId",
+                      "verifyingContract",
+                      "salt"
+                    ],
+                    "properties": {
+                      "name": {
+                        "const": "MobileWeb3App2AppProposed"
+                      },
+                      "version": {
+                        "const": "proposed"
+                      },
+                      "chainId": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "verifyingContract": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "salt": {
+                        "$ref": "#/$defs/bytes32"
+                      }
+                    }
+                  },
+                  "message": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "quoteHash",
+                      "partnerIdHash",
+                      "signer",
+                      "signerRole",
+                      "orderId",
+                      "itemId",
+                      "quantity",
+                      "currency",
+                      "amount",
+                      "recipient",
+                      "minimumParticipants",
+                      "confirmationDeadline",
+                      "onFailure",
+                      "nonce",
+                      "deadline"
+                    ],
+                    "properties": {
+                      "quoteHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "partnerIdHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "signer": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "signerRole": {
+                        "enum": [
+                          "owner",
+                          "customer",
+                          "company",
+                          "participant",
+                          "seller",
+                          "waitlisted_buyer"
+                        ]
+                      },
+                      "orderId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "itemId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "quantity": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "currency": {
+                        "enum": [
+                          "KRW",
+                          "DEMO"
+                        ]
+                      },
+                      "amount": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "recipient": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "minimumParticipants": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "confirmationDeadline": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "onFailure": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "nonce": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "deadline": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "useCase",
+        "note",
+        "quotes",
+        "approvals",
+        "referenceReceipt"
+      ],
+      "properties": {
+        "status": {
+          "const": "proposed"
+        },
+        "useCase": {
+          "const": "split-bill"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quotes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "quoteId",
+              "partnerId",
+              "messageType",
+              "terms",
+              "issuedAt",
+              "expiresAt",
+              "quoteHash"
+            ],
+            "properties": {
+              "status": {
+                "const": "proposed"
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "messageType": {
+                "const": "ProposedSplitBill"
+              },
+              "terms": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "receiptId",
+                  "receiptHash",
+                  "totalAmount",
+                  "lineItems",
+                  "currency",
+                  "amount",
+                  "recipient"
+                ],
+                "properties": {
+                  "receiptId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "receiptHash": {
+                    "$ref": "#/$defs/bytes32"
+                  },
+                  "totalAmount": {
+                    "$ref": "#/$defs/uintString"
+                  },
+                  "lineItems": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "uniqueItems": true
+                  },
+                  "currency": {
+                    "enum": [
+                      "KRW",
+                      "DEMO"
+                    ]
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/uintString"
+                  },
+                  "recipient": {
+                    "$ref": "#/$defs/address"
+                  }
+                }
+              },
+              "issuedAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expiresAt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "quoteHash": {
+                "$ref": "#/$defs/bytes32"
+              }
+            }
+          }
+        },
+        "approvals": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "partnerId",
+              "quoteId",
+              "typedData"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "partnerId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "quoteId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "typedData": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "types",
+                  "primaryType",
+                  "domain",
+                  "message"
+                ],
+                "properties": {
+                  "types": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "EIP712Domain",
+                      "ProposedSplitBill"
+                    ],
+                    "properties": {
+                      "EIP712Domain": {
+                        "const": [
+                          {
+                            "name": "name",
+                            "type": "string"
+                          },
+                          {
+                            "name": "version",
+                            "type": "string"
+                          },
+                          {
+                            "name": "chainId",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "verifyingContract",
+                            "type": "address"
+                          },
+                          {
+                            "name": "salt",
+                            "type": "bytes32"
+                          }
+                        ]
+                      },
+                      "ProposedSplitBill": {
+                        "const": [
+                          {
+                            "name": "quoteHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "partnerIdHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "signer",
+                            "type": "address"
+                          },
+                          {
+                            "name": "signerRole",
+                            "type": "string"
+                          },
+                          {
+                            "name": "receiptId",
+                            "type": "string"
+                          },
+                          {
+                            "name": "receiptHash",
+                            "type": "bytes32"
+                          },
+                          {
+                            "name": "totalAmount",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "lineItems",
+                            "type": "string[]"
+                          },
+                          {
+                            "name": "currency",
+                            "type": "string"
+                          },
+                          {
+                            "name": "amount",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "recipient",
+                            "type": "address"
+                          },
+                          {
+                            "name": "nonce",
+                            "type": "uint256"
+                          },
+                          {
+                            "name": "deadline",
+                            "type": "uint256"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "primaryType": {
+                    "const": "ProposedSplitBill"
+                  },
+                  "domain": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "version",
+                      "chainId",
+                      "verifyingContract",
+                      "salt"
+                    ],
+                    "properties": {
+                      "name": {
+                        "const": "MobileWeb3App2AppProposed"
+                      },
+                      "version": {
+                        "const": "proposed"
+                      },
+                      "chainId": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "verifyingContract": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "salt": {
+                        "$ref": "#/$defs/bytes32"
+                      }
+                    }
+                  },
+                  "message": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "quoteHash",
+                      "partnerIdHash",
+                      "signer",
+                      "signerRole",
+                      "receiptId",
+                      "receiptHash",
+                      "totalAmount",
+                      "lineItems",
+                      "currency",
+                      "amount",
+                      "recipient",
+                      "nonce",
+                      "deadline"
+                    ],
+                    "properties": {
+                      "quoteHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "partnerIdHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "signer": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "signerRole": {
+                        "enum": [
+                          "owner",
+                          "customer",
+                          "company",
+                          "participant",
+                          "seller",
+                          "waitlisted_buyer"
+                        ]
+                      },
+                      "receiptId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "receiptHash": {
+                        "$ref": "#/$defs/bytes32"
+                      },
+                      "totalAmount": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "lineItems": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "uniqueItems": true
+                      },
+                      "currency": {
+                        "enum": [
+                          "KRW",
+                          "DEMO"
+                        ]
+                      },
+                      "amount": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "recipient": {
+                        "$ref": "#/$defs/address"
+                      },
+                      "nonce": {
+                        "$ref": "#/$defs/uintString"
+                      },
+                      "deadline": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "referenceReceipt": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "receiptId",
+            "currency",
+            "total",
+            "items"
+          ],
+          "properties": {
+            "receiptId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "currency": {
+              "const": "KRW"
+            },
+            "total": {
+              "$ref": "#/$defs/uintString"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "amount",
+                  "assignedTo"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "amount": {
+                    "$ref": "#/$defs/uintString"
+                  },
+                  "assignedTo": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "bytes32": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{64}$"
+    },
+    "address": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{40}$"
+    },
+    "uintString": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "maxLength": 78
+    }
+  }
+}

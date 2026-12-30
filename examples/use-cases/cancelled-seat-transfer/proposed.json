@@ -1,0 +1,265 @@
+{
+  "status": "proposed",
+  "useCase": "cancelled-seat-transfer",
+  "note": "Proposed extension, not part of protocol v1. Unsigned and not executable.",
+  "quotes": [
+    {
+      "status": "proposed",
+      "quoteId": "cancelled-seat-transfer-seat",
+      "partnerId": "demo-content-app",
+      "messageType": "ProposedSeatTransfer",
+      "terms": {
+        "eventId": "demo-lecture-001",
+        "reservationId": "demo-reservation-001",
+        "seatId": "B-12",
+        "currency": "KRW",
+        "amount": "15000",
+        "facePrice": "15000",
+        "seller": "0x000000000000000000000000000000000000a001",
+        "buyer": "0x000000000000000000000000000000000000a002",
+        "organizerApprovalRequired": true
+      },
+      "issuedAt": 1800000000,
+      "expiresAt": 1800003600,
+      "quoteHash": "0x3516f3c5af0faa045c5a5c74c19b4027c7031143fcf972de8b7c8390b715c972"
+    }
+  ],
+  "approvals": [
+    {
+      "id": "seat-seller-1",
+      "partnerId": "demo-content-app",
+      "quoteId": "cancelled-seat-transfer-seat",
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "ProposedSeatTransfer": [
+            {
+              "name": "quoteHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "partnerIdHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "signerRole",
+              "type": "string"
+            },
+            {
+              "name": "eventId",
+              "type": "string"
+            },
+            {
+              "name": "reservationId",
+              "type": "string"
+            },
+            {
+              "name": "seatId",
+              "type": "string"
+            },
+            {
+              "name": "currency",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "uint256"
+            },
+            {
+              "name": "facePrice",
+              "type": "uint256"
+            },
+            {
+              "name": "seller",
+              "type": "address"
+            },
+            {
+              "name": "buyer",
+              "type": "address"
+            },
+            {
+              "name": "organizerApprovalRequired",
+              "type": "bool"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "deadline",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "ProposedSeatTransfer",
+        "domain": {
+          "name": "MobileWeb3App2AppProposed",
+          "version": "proposed",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d002",
+          "salt": "0x63204bdb1ffe3d005c59e3aded9110634c5f2c944e5bd638fbbf274a4d31bf82"
+        },
+        "message": {
+          "quoteHash": "0x3516f3c5af0faa045c5a5c74c19b4027c7031143fcf972de8b7c8390b715c972",
+          "partnerIdHash": "0x63204bdb1ffe3d005c59e3aded9110634c5f2c944e5bd638fbbf274a4d31bf82",
+          "signer": "0x000000000000000000000000000000000000a001",
+          "signerRole": "seller",
+          "eventId": "demo-lecture-001",
+          "reservationId": "demo-reservation-001",
+          "seatId": "B-12",
+          "currency": "KRW",
+          "amount": "15000",
+          "facePrice": "15000",
+          "seller": "0x000000000000000000000000000000000000a001",
+          "buyer": "0x000000000000000000000000000000000000a002",
+          "organizerApprovalRequired": true,
+          "nonce": "1012",
+          "deadline": 1800003600
+        }
+      }
+    },
+    {
+      "id": "seat-waitlisted_buyer-2",
+      "partnerId": "demo-content-app",
+      "quoteId": "cancelled-seat-transfer-seat",
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "ProposedSeatTransfer": [
+            {
+              "name": "quoteHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "partnerIdHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "signerRole",
+              "type": "string"
+            },
+            {
+              "name": "eventId",
+              "type": "string"
+            },
+            {
+              "name": "reservationId",
+              "type": "string"
+            },
+            {
+              "name": "seatId",
+              "type": "string"
+            },
+            {
+              "name": "currency",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "uint256"
+            },
+            {
+              "name": "facePrice",
+              "type": "uint256"
+            },
+            {
+              "name": "seller",
+              "type": "address"
+            },
+            {
+              "name": "buyer",
+              "type": "address"
+            },
+            {
+              "name": "organizerApprovalRequired",
+              "type": "bool"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "deadline",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "ProposedSeatTransfer",
+        "domain": {
+          "name": "MobileWeb3App2AppProposed",
+          "version": "proposed",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d002",
+          "salt": "0x63204bdb1ffe3d005c59e3aded9110634c5f2c944e5bd638fbbf274a4d31bf82"
+        },
+        "message": {
+          "quoteHash": "0x3516f3c5af0faa045c5a5c74c19b4027c7031143fcf972de8b7c8390b715c972",
+          "partnerIdHash": "0x63204bdb1ffe3d005c59e3aded9110634c5f2c944e5bd638fbbf274a4d31bf82",
+          "signer": "0x000000000000000000000000000000000000a002",
+          "signerRole": "waitlisted_buyer",
+          "eventId": "demo-lecture-001",
+          "reservationId": "demo-reservation-001",
+          "seatId": "B-12",
+          "currency": "KRW",
+          "amount": "15000",
+          "facePrice": "15000",
+          "seller": "0x000000000000000000000000000000000000a001",
+          "buyer": "0x000000000000000000000000000000000000a002",
+          "organizerApprovalRequired": true,
+          "nonce": "1013",
+          "deadline": 1800003600
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,140 @@
+{
+  "status": "v1",
+  "useCase": "group-order",
+  "note": "Unsigned illustrative data for related v1 operations only. It does not implement the full scenario.",
+  "messages": [
+    {
+      "id": "alice-payment",
+      "description": "Independent conversion of Alice's points to OKRW for the merchant. It does not bind or enforce the group minimum.",
+      "partnerId": "demo-shop-app",
+      "quote": {
+        "protocolVersion": "1.0",
+        "quoteId": "group-order-alice-payment-v1",
+        "partnerId": "demo-shop-app",
+        "direction": "outbound",
+        "userId": "demo-alice",
+        "assetSymbol": "DEMO",
+        "amountIn": "20000",
+        "amountOut": "20000000000000000000000",
+        "rateNumerator": "1000000000000000000",
+        "rateDenominator": "1",
+        "appPoolAddress": "0x000000000000000000000000000000000000d003",
+        "issuedAt": 1800000000,
+        "expiresAt": 1800000300,
+        "quoteHash": "0x7100612fe99ee06ba9bb9bbcfd16a4cc35ffb06d500ec4e73f46c08d7b63b07e"
+      },
+      "conversionRequest": {
+        "protocolVersion": "1.0",
+        "conversionId": "0xa86ec55c58067196670f676b4a618903ca8e7156c866cd07b795bfdf25f77fc8",
+        "partnerId": "demo-shop-app",
+        "quoteId": "group-order-alice-payment-v1",
+        "quoteHash": "0x7100612fe99ee06ba9bb9bbcfd16a4cc35ffb06d500ec4e73f46c08d7b63b07e",
+        "direction": "outbound",
+        "userId": "demo-alice",
+        "agentId": "agent.demo",
+        "amountIn": "20000",
+        "amountOut": "20000000000000000000000",
+        "recipient": "0x000000000000000000000000000000000000c001",
+        "requestedAt": 1800000060
+      },
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "OwnerApproval": [
+            {
+              "name": "conversionId",
+              "type": "bytes32"
+            },
+            {
+              "name": "quoteHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "partnerIdHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "owner",
+              "type": "address"
+            },
+            {
+              "name": "agent",
+              "type": "address"
+            },
+            {
+              "name": "agentIdHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "direction",
+              "type": "uint8"
+            },
+            {
+              "name": "amountIn",
+              "type": "uint256"
+            },
+            {
+              "name": "amountOut",
+              "type": "uint256"
+            },
+            {
+              "name": "recipient",
+              "type": "address"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "deadline",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "OwnerApproval",
+        "domain": {
+          "name": "MobileWeb3App2App",
+          "version": "1",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d003",
+          "salt": "0x97e930051062ac8747fb11eee7403f58553dd4bf168f9a981521c91a13bd61ff"
+        },
+        "message": {
+          "conversionId": "0xa86ec55c58067196670f676b4a618903ca8e7156c866cd07b795bfdf25f77fc8",
+          "quoteHash": "0x7100612fe99ee06ba9bb9bbcfd16a4cc35ffb06d500ec4e73f46c08d7b63b07e",
+          "partnerIdHash": "0x97e930051062ac8747fb11eee7403f58553dd4bf168f9a981521c91a13bd61ff",
+          "owner": "0x000000000000000000000000000000000000a001",
+          "agent": "0x000000000000000000000000000000000000e001",
+          "agentIdHash": "0x9cd63ffed1ad0dd778edae2123c2467e6355a3789301d191c97e00edc1f31ff2",
+          "direction": 0,
+          "amountIn": "20000",
+          "amountOut": "20000000000000000000000",
+          "recipient": "0x000000000000000000000000000000000000c001",
+          "nonce": "1008",
+          "deadline": 1800000300
+        }
+      }
+    }
+  ]
+}

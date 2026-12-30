@@ -22,6 +22,7 @@ Current state of the 0.1.0 prototype. Nothing has been published to npm or deplo
 - iOS Simulator demo in `examples/ios` with separate partner and wallet apps. It covers owner rejection, EIP-712 approval, settlement on local Anvil and replay refusal.
 - GitHub Actions CI, contribution and security guides, and issue and pull request templates.
 - npm package metadata and the `typecheck`, `demo:sim`, and `demo:x402-anvil` scripts.
+- English and Korean use-case examples in `examples/use-cases`, separating v1 samples from proposed extensions.
 
 ### Changed
 

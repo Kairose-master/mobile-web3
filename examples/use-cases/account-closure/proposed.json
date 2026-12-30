@@ -1,0 +1,387 @@
+{
+  "status": "proposed",
+  "useCase": "account-closure",
+  "note": "Proposed extension, not part of protocol v1. Unsigned and not executable.",
+  "quotes": [
+    {
+      "status": "proposed",
+      "quoteId": "account-closure-refund",
+      "partnerId": "demo-reading-app",
+      "messageType": "ProposedAccountClosure",
+      "terms": {
+        "closureId": "demo-closure-001",
+        "disposition": "refund",
+        "currency": "KRW",
+        "amount": "1200",
+        "destination": "demo-refund-account-reference",
+        "recipient": "0x000000000000000000000000000000000000a001",
+        "closeAccountAfterSettlement": true
+      },
+      "issuedAt": 1800000000,
+      "expiresAt": 1800003600,
+      "quoteHash": "0x3c9aeb11c93bd0df4c504518af303b2cc47a1565cdb75d6eab22f524306db9b0"
+    },
+    {
+      "status": "proposed",
+      "quoteId": "account-closure-transfer",
+      "partnerId": "demo-reading-app",
+      "messageType": "ProposedAccountClosure",
+      "terms": {
+        "closureId": "demo-closure-001",
+        "disposition": "transfer",
+        "currency": "DEMO",
+        "amount": "1200",
+        "destination": "demo-content-app/demo-alice",
+        "recipient": "0x000000000000000000000000000000000000c002",
+        "closeAccountAfterSettlement": true
+      },
+      "issuedAt": 1800000000,
+      "expiresAt": 1800003600,
+      "quoteHash": "0x13ca6cf6ca5e29e3a187a01b3dcdbdb18080dafc14540471ab5a21c47e07b0d4"
+    },
+    {
+      "status": "proposed",
+      "quoteId": "account-closure-donate",
+      "partnerId": "demo-reading-app",
+      "messageType": "ProposedAccountClosure",
+      "terms": {
+        "closureId": "demo-closure-001",
+        "disposition": "donate",
+        "currency": "KRW",
+        "amount": "1200",
+        "destination": "demo-charity",
+        "recipient": "0x000000000000000000000000000000000000c003",
+        "closeAccountAfterSettlement": true
+      },
+      "issuedAt": 1800000000,
+      "expiresAt": 1800003600,
+      "quoteHash": "0x6d1ec95d420fdf68fe7b040ef8b1c95124d6e82329d792ed158d5f6730a5ebb4"
+    }
+  ],
+  "approvals": [
+    {
+      "id": "refund-owner-1",
+      "partnerId": "demo-reading-app",
+      "quoteId": "account-closure-refund",
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "ProposedAccountClosure": [
+            {
+              "name": "quoteHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "partnerIdHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "signerRole",
+              "type": "string"
+            },
+            {
+              "name": "closureId",
+              "type": "string"
+            },
+            {
+              "name": "disposition",
+              "type": "string"
+            },
+            {
+              "name": "currency",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "uint256"
+            },
+            {
+              "name": "destination",
+              "type": "string"
+            },
+            {
+              "name": "recipient",
+              "type": "address"
+            },
+            {
+              "name": "closeAccountAfterSettlement",
+              "type": "bool"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "deadline",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "ProposedAccountClosure",
+        "domain": {
+          "name": "MobileWeb3App2AppProposed",
+          "version": "proposed",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d001",
+          "salt": "0x7d5c9abe1afae1e0aa16417107f701619fc5b473689d57f156764fef92a225a8"
+        },
+        "message": {
+          "quoteHash": "0x3c9aeb11c93bd0df4c504518af303b2cc47a1565cdb75d6eab22f524306db9b0",
+          "partnerIdHash": "0x7d5c9abe1afae1e0aa16417107f701619fc5b473689d57f156764fef92a225a8",
+          "signer": "0x000000000000000000000000000000000000a001",
+          "signerRole": "owner",
+          "closureId": "demo-closure-001",
+          "disposition": "refund",
+          "currency": "KRW",
+          "amount": "1200",
+          "destination": "demo-refund-account-reference",
+          "recipient": "0x000000000000000000000000000000000000a001",
+          "closeAccountAfterSettlement": true,
+          "nonce": "1002",
+          "deadline": 1800003600
+        }
+      }
+    },
+    {
+      "id": "transfer-owner-1",
+      "partnerId": "demo-reading-app",
+      "quoteId": "account-closure-transfer",
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "ProposedAccountClosure": [
+            {
+              "name": "quoteHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "partnerIdHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "signerRole",
+              "type": "string"
+            },
+            {
+              "name": "closureId",
+              "type": "string"
+            },
+            {
+              "name": "disposition",
+              "type": "string"
+            },
+            {
+              "name": "currency",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "uint256"
+            },
+            {
+              "name": "destination",
+              "type": "string"
+            },
+            {
+              "name": "recipient",
+              "type": "address"
+            },
+            {
+              "name": "closeAccountAfterSettlement",
+              "type": "bool"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "deadline",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "ProposedAccountClosure",
+        "domain": {
+          "name": "MobileWeb3App2AppProposed",
+          "version": "proposed",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d001",
+          "salt": "0x7d5c9abe1afae1e0aa16417107f701619fc5b473689d57f156764fef92a225a8"
+        },
+        "message": {
+          "quoteHash": "0x13ca6cf6ca5e29e3a187a01b3dcdbdb18080dafc14540471ab5a21c47e07b0d4",
+          "partnerIdHash": "0x7d5c9abe1afae1e0aa16417107f701619fc5b473689d57f156764fef92a225a8",
+          "signer": "0x000000000000000000000000000000000000a001",
+          "signerRole": "owner",
+          "closureId": "demo-closure-001",
+          "disposition": "transfer",
+          "currency": "DEMO",
+          "amount": "1200",
+          "destination": "demo-content-app/demo-alice",
+          "recipient": "0x000000000000000000000000000000000000c002",
+          "closeAccountAfterSettlement": true,
+          "nonce": "1003",
+          "deadline": 1800003600
+        }
+      }
+    },
+    {
+      "id": "donate-owner-1",
+      "partnerId": "demo-reading-app",
+      "quoteId": "account-closure-donate",
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "ProposedAccountClosure": [
+            {
+              "name": "quoteHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "partnerIdHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "signerRole",
+              "type": "string"
+            },
+            {
+              "name": "closureId",
+              "type": "string"
+            },
+            {
+              "name": "disposition",
+              "type": "string"
+            },
+            {
+              "name": "currency",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "uint256"
+            },
+            {
+              "name": "destination",
+              "type": "string"
+            },
+            {
+              "name": "recipient",
+              "type": "address"
+            },
+            {
+              "name": "closeAccountAfterSettlement",
+              "type": "bool"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "deadline",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "ProposedAccountClosure",
+        "domain": {
+          "name": "MobileWeb3App2AppProposed",
+          "version": "proposed",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d001",
+          "salt": "0x7d5c9abe1afae1e0aa16417107f701619fc5b473689d57f156764fef92a225a8"
+        },
+        "message": {
+          "quoteHash": "0x6d1ec95d420fdf68fe7b040ef8b1c95124d6e82329d792ed158d5f6730a5ebb4",
+          "partnerIdHash": "0x7d5c9abe1afae1e0aa16417107f701619fc5b473689d57f156764fef92a225a8",
+          "signer": "0x000000000000000000000000000000000000a001",
+          "signerRole": "owner",
+          "closureId": "demo-closure-001",
+          "disposition": "donate",
+          "currency": "KRW",
+          "amount": "1200",
+          "destination": "demo-charity",
+          "recipient": "0x000000000000000000000000000000000000c003",
+          "closeAccountAfterSettlement": true,
+          "nonce": "1004",
+          "deadline": 1800003600
+        }
+      }
+    }
+  ]
+}

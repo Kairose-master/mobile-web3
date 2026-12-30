@@ -1,0 +1,147 @@
+{
+  "status": "proposed",
+  "useCase": "agent-content-purchase",
+  "note": "Proposed extension, not part of protocol v1. Unsigned and not executable.",
+  "quotes": [
+    {
+      "status": "proposed",
+      "quoteId": "agent-content-purchase-chapter",
+      "partnerId": "demo-reading-app",
+      "messageType": "ProposedContentPurchase",
+      "terms": {
+        "contentId": "demo-book-001/chapter-03",
+        "currency": "KRW",
+        "amount": "1500",
+        "recipient": "0x000000000000000000000000000000000000c002",
+        "agentId": "agent.demo",
+        "usage": "read_only",
+        "allowAiInput": false,
+        "allowRedistribution": false,
+        "accessExpiresAt": 1802592000
+      },
+      "issuedAt": 1800000000,
+      "expiresAt": 1800003600,
+      "quoteHash": "0x0901c473ab48aae7a08714e09c846b0428a565c0e1058cc808deaa2e2d298aa8"
+    }
+  ],
+  "approvals": [
+    {
+      "id": "chapter-owner-1",
+      "partnerId": "demo-reading-app",
+      "quoteId": "agent-content-purchase-chapter",
+      "typedData": {
+        "types": {
+          "EIP712Domain": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "version",
+              "type": "string"
+            },
+            {
+              "name": "chainId",
+              "type": "uint256"
+            },
+            {
+              "name": "verifyingContract",
+              "type": "address"
+            },
+            {
+              "name": "salt",
+              "type": "bytes32"
+            }
+          ],
+          "ProposedContentPurchase": [
+            {
+              "name": "quoteHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "partnerIdHash",
+              "type": "bytes32"
+            },
+            {
+              "name": "signer",
+              "type": "address"
+            },
+            {
+              "name": "signerRole",
+              "type": "string"
+            },
+            {
+              "name": "contentId",
+              "type": "string"
+            },
+            {
+              "name": "currency",
+              "type": "string"
+            },
+            {
+              "name": "amount",
+              "type": "uint256"
+            },
+            {
+              "name": "recipient",
+              "type": "address"
+            },
+            {
+              "name": "agentId",
+              "type": "string"
+            },
+            {
+              "name": "usage",
+              "type": "string"
+            },
+            {
+              "name": "allowAiInput",
+              "type": "bool"
+            },
+            {
+              "name": "allowRedistribution",
+              "type": "bool"
+            },
+            {
+              "name": "accessExpiresAt",
+              "type": "uint256"
+            },
+            {
+              "name": "nonce",
+              "type": "uint256"
+            },
+            {
+              "name": "deadline",
+              "type": "uint256"
+            }
+          ]
+        },
+        "primaryType": "ProposedContentPurchase",
+        "domain": {
+          "name": "MobileWeb3App2AppProposed",
+          "version": "proposed",
+          "chainId": 31337,
+          "verifyingContract": "0x000000000000000000000000000000000000d001",
+          "salt": "0x7d5c9abe1afae1e0aa16417107f701619fc5b473689d57f156764fef92a225a8"
+        },
+        "message": {
+          "quoteHash": "0x0901c473ab48aae7a08714e09c846b0428a565c0e1058cc808deaa2e2d298aa8",
+          "partnerIdHash": "0x7d5c9abe1afae1e0aa16417107f701619fc5b473689d57f156764fef92a225a8",
+          "signer": "0x000000000000000000000000000000000000a001",
+          "signerRole": "owner",
+          "contentId": "demo-book-001/chapter-03",
+          "currency": "KRW",
+          "amount": "1500",
+          "recipient": "0x000000000000000000000000000000000000c002",
+          "agentId": "agent.demo",
+          "usage": "read_only",
+          "allowAiInput": false,
+          "allowRedistribution": false,
+          "accessExpiresAt": 1802592000,
+          "nonce": "1007",
+          "deadline": 1800003600
+        }
+      }
+    }
+  ]
+}
