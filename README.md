@@ -8,7 +8,9 @@ An open-source App2App SDK where AI agents can only request conversions between 
 
 This is an independent prototype with fictional partner apps and no real funds. It is not affiliated with Maroo. See [what runs where](#what-runs-where).
 
-![Two iOS apps: the owner rejects one conversion, approves another, and a replay is refused](./docs/assets/demo-ios.gif)
+[![Two iOS apps: the owner rejects one conversion, approves another, and a replay is refused](./docs/assets/demo-ios.gif)](https://github.com/Kairose-master/mobile-web3/blob/main/docs/assets/demo-ios-en.mp4)
+
+**[▶ Watch with narration (51s)](https://github.com/Kairose-master/mobile-web3/blob/main/docs/assets/demo-ios-en.mp4)**
 
 <sub>Two native apps on the iOS Simulator. The owner rejects the first request, then approves the second with an EIP-712 signature created in MW3 Wallet. It settles on local Anvil, and reusing the approval is refused with `NonceAlreadyUsed`. The agent is scripted, not an LLM; the key is for demo use, and no real funds are involved. [Run the iOS demo](./examples/ios/).</sub>
 
