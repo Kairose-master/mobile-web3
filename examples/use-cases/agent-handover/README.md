@@ -24,11 +24,12 @@ sequenceDiagram
     participant W as User approval
     participant S as Handover coordinator
     participant P as Connected apps
-    R->>S: Collect existing assistant permissions
+    R->>S: Provide existing assistant permissions
     S->>W: Show revocations and new permissions for every app
     W->>S: User approves the handover
     S->>P: Revoke old mandates, outstanding approvals and credentials at every app
-    S->>W: Grant new permissions after all revocations are confirmed; otherwise pause
+    S->>P: Apply new permissions only if all revocations are confirmed
+    S->>W: Report completion or pause with the incomplete state
 ```
 
 The diagram describes the proposed scenario. Settlement defaults to existing servers and Korean won; a blockchain is optional. Before executing, each settler verifies the expected signers, domain, terms, expiry and unused nonces, and rejects requests that fail any check.
