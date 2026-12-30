@@ -1,50 +1,70 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 866" width="980" height="866" role="img" aria-labelledby="t d">
-<title id="t">pnpm demo: 6 of 6 scenarios pass</title>
-<desc id="d">Excerpt of a real pnpm demo run in local simulation mode. Some detail lines are omitted; the lines shown are unedited.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 1192" width="920" height="1192" role="img" aria-labelledby="t d">
+<title id="t">pnpm demo:sim — 16/16 checks passed</title>
+<desc id="d">Unedited output of a real pnpm demo:sim run in local simulation mode.</desc>
 <style>
-text{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,"Noto Sans Mono CJK KR","Apple SD Gothic Neo","Malgun Gothic",monospace;white-space:pre}
-.b{fill:#e6edf3;font-weight:600}.d{fill:#9da7b3}.c{fill:#79c0ff}.g{fill:#56d364;font-weight:600}.p{fill:#d2a8ff}
+text{font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre}
+.b{fill:#e6edf3;font-weight:600}.d{fill:#9da7b3}.m{fill:#484f58}.c{fill:#79c0ff}.g{fill:#56d364;font-weight:600}.r{fill:#ff7b72;font-weight:600}.p{fill:#d2a8ff}
 </style>
-<rect x=".5" y=".5" width="979" height="865" rx="10" fill="#0d1117" stroke="#30363d"/>
-<path d="M1 36V10.5A9.5 9.5 0 0 1 10.5 1h959A9.5 9.5 0 0 1 979 10.5V36z" fill="#161b22"/>
+<rect x=".5" y=".5" width="919" height="1191" rx="10" fill="#0d1117" stroke="#30363d"/>
+<path d="M1 36V10.5A9.5 9.5 0 0 1 10.5 1h899A9.5 9.5 0 0 1 919 10.5V36z" fill="#161b22"/>
 <circle cx="22" cy="18" r="6" fill="#ff5f56"/><circle cx="42" cy="18" r="6" fill="#ffbd2e"/><circle cx="62" cy="18" r="6" fill="#27c93f"/>
-<text x="490" y="23" text-anchor="middle" class="d">mobile-web3 · excerpt, some detail lines omitted</text>
-<text x="24" y="66" xml:space="preserve"><tspan class="p">$</tspan><tspan class="b"> pnpm demo</tspan></text>
-<text x="24" y="85" xml:space="preserve"><tspan class="b"> Mobile-Web3 APP2APP × OKRW 전환 E2E 데모</tspan></text>
-<text x="24" y="104" xml:space="preserve"><tspan class="d"> 독립 오픈소스 테스트넷 프로토타입 · Maroo 로컬 시뮬레이션 모드 · 실제 자금 아님</tspan></text>
-<text x="24" y="123" xml:space="preserve"><tspan class="d"> (Independent open-source testnet prototype · not affiliated with Maroo · no real funds)</tspan></text>
-<text x="24" y="142" xml:space="preserve"><tspan class="b">초기 상태: 사용자 지갑 50,000 OKRW · 발행자 전환 풀 1,000,000 OKRW</tspan></text>
-<text x="24" y="161" xml:space="preserve"><tspan class="d">  - 별빛 퀘스트: 50,000 GOLD 전환 가능 + 0 보너스(앱 내 전용)</tspan></text>
-<text x="24" y="180" xml:space="preserve"><tspan class="d">  - 한별 카드: 12,500 POINT 전환 가능 + 0 보너스(앱 내 전용)</tspan></text>
-<text x="24" y="209" xml:space="preserve"><tspan class="g">✅ PASS</tspan><tspan class="b">  시나리오 1: [FEATURED INBOUND] 외부 OKRW 1,000 → 별빛 퀘스트 GOLD (100,000 전환 가능 + 10,000 보너스)</tspan></text>
-<text x="24" y="228" xml:space="preserve"><tspan class="d">     baseGoldConvertible:</tspan><tspan class="c"> "100000"</tspan></text>
-<text x="24" y="247" xml:space="preserve"><tspan class="d">     bonusGoldNonConvertible:</tspan><tspan class="c"> "10000"</tspan></text>
-<text x="24" y="266" xml:space="preserve"><tspan class="d">     okrwSpent:</tspan><tspan class="c"> 1,000 OKRW</tspan></text>
-<text x="24" y="285" xml:space="preserve"><tspan class="d">     receiptVerified:</tspan><tspan class="c"> true</tspan></text>
-<text x="24" y="314" xml:space="preserve"><tspan class="g">✅ PASS</tspan><tspan class="b">  시나리오 2: [INBOUND FAILURE] 한별 카드 credit() 실패 → OKRW 자동 환불</tspan></text>
-<text x="24" y="333" xml:space="preserve"><tspan class="d">     compensated:</tspan><tspan class="c"> true</tspan></text>
-<text x="24" y="352" xml:space="preserve"><tspan class="d">     okrwUnchanged:</tspan><tspan class="c"> true</tspan></text>
-<text x="24" y="371" xml:space="preserve"><tspan class="d">     receiptVerified:</tspan><tspan class="c"> true</tspan></text>
-<text x="24" y="400" xml:space="preserve"><tspan class="g">✅ PASS</tspan><tspan class="b">  시나리오 3: [OUTBOUND] 한별 카드 2,000 POINT → 2,000 OKRW (hold → settle → commit)</tspan></text>
-<text x="24" y="419" xml:space="preserve"><tspan class="d">     holdStatus:</tspan><tspan class="c"> committed</tspan></text>
-<text x="24" y="438" xml:space="preserve"><tspan class="d">     okrwReceived:</tspan><tspan class="c"> 2,000 OKRW</tspan></text>
-<text x="24" y="457" xml:space="preserve"><tspan class="d">     poolDebited:</tspan><tspan class="c"> 2,000 OKRW</tspan></text>
-<text x="24" y="476" xml:space="preserve"><tspan class="d">     receiptVerified:</tspan><tspan class="c"> true</tspan></text>
-<text x="24" y="505" xml:space="preserve"><tspan class="g">✅ PASS</tspan><tspan class="b">  시나리오 4: [OUTBOUND FAILURE] 풀 정산 실패 → 별빛 퀘스트 GOLD 홀드 자동 해제</tspan></text>
-<text x="24" y="524" xml:space="preserve"><tspan class="d">     compensated:</tspan><tspan class="c"> true</tspan></text>
-<text x="24" y="543" xml:space="preserve"><tspan class="d">     holdStatus:</tspan><tspan class="c"> released</tspan></text>
-<text x="24" y="562" xml:space="preserve"><tspan class="d">     receiptVerified:</tspan><tspan class="c"> true</tspan></text>
-<text x="24" y="591" xml:space="preserve"><tspan class="g">✅ PASS</tspan><tspan class="b">  시나리오 5: [A2A] 개인 에이전트 대리 견적·전환 + ReplayGuard 재전송 차단</tspan></text>
-<text x="24" y="610" xml:space="preserve"><tspan class="d">     overLimitError:</tspan><tspan class="c"> spending-limit-exceeded</tspan></text>
-<text x="24" y="629" xml:space="preserve"><tspan class="d">     replayBlocked:</tspan><tspan class="c"> true</tspan></text>
-<text x="24" y="648" xml:space="preserve"><tspan class="d">     replayReason:</tspan><tspan class="c"> replayed-nonce</tspan></text>
-<text x="24" y="677" xml:space="preserve"><tspan class="g">✅ PASS</tspan><tspan class="b">  시나리오 6: [IFC &amp; 화면 제어 안전] 민감 데이터 차단 + 화면 제어 가치 이동 거부</tspan></text>
-<text x="24" y="696" xml:space="preserve"><tspan class="d">     redacted:</tspan><tspan class="c"> ["c2:secret","c3:health","c4:payment"]</tspan></text>
-<text x="24" y="715" xml:space="preserve"><tspan class="d">     promptLeak:</tspan><tspan class="c"> false</tspan></text>
-<text x="24" y="734" xml:space="preserve"><tspan class="d">     screenControl:</tspan><tspan class="c"> ["DENY_SCREEN_CONTROL_VALUE_TRANSFER","DENY_SCREEN_CONTROL_VALUE_TRANSFER"]</tspan></text>
-<text x="24" y="763" xml:space="preserve"><tspan class="b">최종 상태: 사용자 지갑 52,000 OKRW · 발행자 전환 풀 997,000 OKRW</tspan></text>
-<text x="24" y="782" xml:space="preserve"><tspan class="d">  - 별빛 퀘스트: 150,000 GOLD 전환 가능 + 10,000 보너스(앱 내 전용) (보류 0)</tspan></text>
-<text x="24" y="801" xml:space="preserve"><tspan class="d">  - 한별 카드: 9,500 POINT 전환 가능 + 0 보너스(앱 내 전용) (보류 0)</tspan></text>
-<text x="24" y="820" xml:space="preserve"><tspan class="d">Ed25519 서명 영수증 5건 · 모두 검증됨: true</tspan></text>
-<text x="24" y="839" xml:space="preserve"><tspan class="g">🎉 모든 시나리오 통과</tspan></text>
+<text x="460" y="23" text-anchor="middle" class="d">mobile-web3 · pnpm demo:sim (local simulation)</text>
+<text x="24" y="66" xml:space="preserve"><tspan class="p">$</tspan><tspan class="b"> pnpm demo:sim</tspan></text>
+<text x="24" y="85" xml:space="preserve"><tspan class="b">Mobile-Web3 | Agents can only request. Only the owner can approve.</tspan></text>
+<text x="24" y="104" xml:space="preserve"><tspan class="d">Fictional Hanbyeol Card points &lt;-&gt; OKRW, a KRW stablecoin</tspan></text>
+<text x="24" y="123" xml:space="preserve"><tspan class="d">Local simulation. No real funds. Not affiliated with Maroo or any card issuer.</tspan></text>
+<text x="24" y="142" xml:space="preserve"><tspan class="d"></tspan></text>
+<text x="24" y="161" xml:space="preserve"><tspan class="b">Start: 12,500 points + 0 bonus | wallet 50,000 OKRW</tspan></text>
+<text x="24" y="180" xml:space="preserve"><tspan class="d"></tspan></text>
+<text x="24" y="199" xml:space="preserve"><tspan class="m">--------------------------------------------------------------------------------</tspan></text>
+<text x="24" y="218" xml:space="preserve"><tspan class="b">1. Card points -&gt; OKRW</tspan></text>
+<text x="24" y="237" xml:space="preserve"><tspan class="m">--------------------------------------------------------------------------------</tspan></text>
+<text x="24" y="256" xml:space="preserve"><tspan class="d">  Agent     requests 5,000 points -&gt; 5,000 OKRW</tspan></text>
+<text x="24" y="275" xml:space="preserve"><tspan class="d">  </tspan><tspan class="r">[BLOCKED]</tspan><tspan class="b"> Agent tries to convert without approval</tspan></text>
+<text x="24" y="294" xml:space="preserve"><tspan class="c">            -&gt; approval-required</tspan></text>
+<text x="24" y="313" xml:space="preserve"><tspan class="d">  </tspan><tspan class="r">[BLOCKED]</tspan><tspan class="b"> Agent signs an approval with its own key</tspan></text>
+<text x="24" y="332" xml:space="preserve"><tspan class="c">            -&gt; approval-untrusted-issuer</tspan></text>
+<text x="24" y="351" xml:space="preserve"><tspan class="d">  </tspan><tspan class="r">[BLOCKED]</tspan><tspan class="b"> Agent skips the agent API and calls the coordinator directly</tspan></text>
+<text x="24" y="370" xml:space="preserve"><tspan class="c">            -&gt; REQUIRE_OWNER_APPROVAL</tspan></text>
+<text x="24" y="389" xml:space="preserve"><tspan class="d">  </tspan><tspan class="g">[OK]</tspan><tspan class="b">      No points or OKRW moved</tspan></text>
+<text x="24" y="408" xml:space="preserve"><tspan class="d"></tspan></text>
+<text x="24" y="427" xml:space="preserve"><tspan class="d">  Owner     signs a one-time approval for this exact quote</tspan></text>
+<text x="24" y="446" xml:space="preserve"><tspan class="d">            (app, amount, rate, recipient and expiry are all bound)</tspan></text>
+<text x="24" y="465" xml:space="preserve"><tspan class="d">  </tspan><tspan class="g">[OK]</tspan><tspan class="b">      Converted: -5,000 points, +5,000 OKRW</tspan></text>
+<text x="24" y="484" xml:space="preserve"><tspan class="d">  </tspan><tspan class="g">[OK]</tspan><tspan class="b">      Signed receipt verified</tspan></text>
+<text x="24" y="503" xml:space="preserve"><tspan class="d"></tspan></text>
+<text x="24" y="522" xml:space="preserve"><tspan class="m">--------------------------------------------------------------------------------</tspan></text>
+<text x="24" y="541" xml:space="preserve"><tspan class="b">2. OKRW -&gt; card points</tspan></text>
+<text x="24" y="560" xml:space="preserve"><tspan class="m">--------------------------------------------------------------------------------</tspan></text>
+<text x="24" y="579" xml:space="preserve"><tspan class="d">  Agent     requests 3,000 OKRW -&gt; 3,000 points + 150 bonus</tspan></text>
+<text x="24" y="598" xml:space="preserve"><tspan class="d">  </tspan><tspan class="r">[BLOCKED]</tspan><tspan class="b"> Same rule in this direction: no approval, no conversion</tspan></text>
+<text x="24" y="617" xml:space="preserve"><tspan class="c">            -&gt; REQUIRE_OWNER_APPROVAL</tspan></text>
+<text x="24" y="636" xml:space="preserve"><tspan class="d">  Owner     approves this quote</tspan></text>
+<text x="24" y="655" xml:space="preserve"><tspan class="d">  </tspan><tspan class="g">[OK]</tspan><tspan class="b">      Converted: -3,000 OKRW, +3,150 points incl. bonus</tspan></text>
+<text x="24" y="674" xml:space="preserve"><tspan class="d"></tspan></text>
+<text x="24" y="693" xml:space="preserve"><tspan class="d">  Why an issuer wants both directions:</tspan></text>
+<text x="24" y="712" xml:space="preserve"><tspan class="d">  </tspan><tspan class="g">[OK]</tspan><tspan class="b">      New money comes in: the issuer's pool gained 3,000 OKRW</tspan></text>
+<text x="24" y="731" xml:space="preserve"><tspan class="d">  </tspan><tspan class="r">[BLOCKED]</tspan><tspan class="b"> Bonus stays in the app: even the owner cannot cash it out</tspan></text>
+<text x="24" y="750" xml:space="preserve"><tspan class="c">            -&gt; INSUFFICIENT_BALANCE</tspan></text>
+<text x="24" y="769" xml:space="preserve"><tspan class="d"></tspan></text>
+<text x="24" y="788" xml:space="preserve"><tspan class="m">--------------------------------------------------------------------------------</tspan></text>
+<text x="24" y="807" xml:space="preserve"><tspan class="b">3. What a compromised agent still cannot do</tspan></text>
+<text x="24" y="826" xml:space="preserve"><tspan class="m">--------------------------------------------------------------------------------</tspan></text>
+<text x="24" y="845" xml:space="preserve"><tspan class="d">  </tspan><tspan class="r">[BLOCKED]</tspan><tspan class="b"> Resend the approved request</tspan></text>
+<text x="24" y="864" xml:space="preserve"><tspan class="c">            -&gt; replayed-nonce</tspan></text>
+<text x="24" y="883" xml:space="preserve"><tspan class="d">  </tspan><tspan class="r">[BLOCKED]</tspan><tspan class="b"> Reuse a spent approval on a new quote</tspan></text>
+<text x="24" y="902" xml:space="preserve"><tspan class="c">            -&gt; DENY_APPROVAL_REPLAYED</tspan></text>
+<text x="24" y="921" xml:space="preserve"><tspan class="d">  </tspan><tspan class="r">[BLOCKED]</tspan><tspan class="b"> Use a 100-point approval for 9,000 points</tspan></text>
+<text x="24" y="940" xml:space="preserve"><tspan class="c">            -&gt; DENY_APPROVAL_PAYLOAD_MISMATCH</tspan></text>
+<text x="24" y="959" xml:space="preserve"><tspan class="d">  </tspan><tspan class="r">[BLOCKED]</tspan><tspan class="b"> Request 50,000 points, above the agent's 10,000 OKRW limit</tspan></text>
+<text x="24" y="978" xml:space="preserve"><tspan class="c">            -&gt; spending-limit-exceeded</tspan></text>
+<text x="24" y="997" xml:space="preserve"><tspan class="d">  </tspan><tspan class="r">[BLOCKED]</tspan><tspan class="b"> Read private data (IFC filter withholds it from the model)</tspan></text>
+<text x="24" y="1016" xml:space="preserve"><tspan class="c">            -&gt; secret, health, payment</tspan></text>
+<text x="24" y="1035" xml:space="preserve"><tspan class="d">  </tspan><tspan class="g">[OK]</tspan><tspan class="b">      Balances unchanged after every attempt</tspan></text>
+<text x="24" y="1054" xml:space="preserve"><tspan class="d"></tspan></text>
+<text x="24" y="1073" xml:space="preserve"><tspan class="m">--------------------------------------------------------------------------------</tspan></text>
+<text x="24" y="1092" xml:space="preserve"><tspan class="b">End: 10,500 points + 150 bonus | wallet 52,000 OKRW</tspan></text>
+<text x="24" y="1111" xml:space="preserve"><tspan class="b">16/16 checks passed.</tspan></text>
+<text x="24" y="1130" xml:space="preserve"><tspan class="d"></tspan></text>
+<text x="24" y="1149" xml:space="preserve"><tspan class="d">Next: pnpm demo:ui  (web UI)  |  pnpm --filter @mobile-web3/demo demo:x402-anvil</tspan></text>
 </svg>

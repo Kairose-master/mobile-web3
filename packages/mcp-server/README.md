@@ -1,56 +1,36 @@
 # @mobile-web3/mcp-server
 
-Lets an MCP host such as Claude Desktop or Cursor check balances, get quotes and request conversions. The server never holds the owner's private key and cannot approve its own requests.
+Lets an MCP host such as Claude Desktop, Claude Code, or Cursor check balances, get quotes, and request conversions. The server only ever holds the owner's **public** key and cannot approve its own requests.
 
-## Key exports
+## Key exports & binaries
 
-| Export | Purpose |
+| Export / Binary | Purpose |
 | :--- | :--- |
 | `createMobileWeb3McpServer` | Builds the MCP server around a coordinator and a set of apps |
-| `createLocalSimulationRuntime` | Fictional apps, an in-memory ledger, a policy engine and a coordinator |
+| `createLocalSimulationRuntime` | Fictional apps, an in-memory ledger, a policy engine, and a coordinator |
 | `LocalOkrwSimulatorSettler` | In-memory `OkrwPoolSettler` |
 | `MCP_TOOL_NAMES`, `APPS_RESOURCE_URI` | Tool names and the `mobile-web3://apps` resource |
-| `mobile-web3-mcp` | Stdio command, built to `dist/cli.js` |
+| `mobile-web3-mcp` | Stdio MCP server (`dist/cli.js`), accepts `--owner-public-key[-file]` or `MOBILE_WEB3_OWNER_PUBLIC_KEY[_FILE]` |
+| `mobile-web3-owner-signer` | Standalone owner-signer CLI (`dist/owner-signer-cli.js`): `keygen`, `pubkey`, `sign` |
 
 Tools: `list_apps`, `get_balance`, `get_outbound_quote`, `get_inbound_quote`, `request_outbound_conversion`, `request_inbound_conversion`, `reconcile_conversion`.
 
 ## Owner approval workflow
 
-1. The agent calls a quote tool and receives a `consentPayload` with the exact amounts, rate, recipient and expiry.
-2. The owner reviews it and signs it outside the server with an Ed25519 key.
-3. The agent passes the signed `approvalToken` to a conversion tool.
-4. The server checks that the token came from `trustedApprovalPublicKeyPem`, the owner's **public** key. The coordinator's policy evaluator then verifies the signature, quote, expiry and single use.
+1. Generate an Ed25519 owner keypair outside the MCP server:
+   ```bash
+   node packages/mcp-server/dist/owner-signer-cli.js keygen --out ~/.mobile-web3/owner.pem
+   ```
+2. Start `mobile-web3-mcp` with **only the owner's public key** (`--owner-public-key-file` or `MOBILE_WEB3_OWNER_PUBLIC_KEY_FILE`). Private keys are refused by the server.
+3. The agent calls a quote tool and receives a `consentPayload` bound to the exact app, amount, rate, recipient, and expiry (default 300s, configurable via `--quote-ttl-sec` / `MOBILE_WEB3_QUOTE_TTL_SEC`).
+4. The owner reviews and signs the quote with `mobile-web3-owner-signer sign --key ~/.mobile-web3/owner.pem --quote ...`.
+5. The agent passes the signed `approvalToken` to the conversion tool. The server and coordinator verify the signature, quote binding, expiry, spending limits, and single-use nonce.
 
-Always set `trustedApprovalPublicKeyPem`, and configure the coordinator's policy evaluator to trust the same owner. A request with `selfApprove: true` is always refused.
-
-## Usage
-
-```ts
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { createLocalSimulationRuntime, createMobileWeb3McpServer } from "@mobile-web3/mcp-server";
-
-const runtime = createLocalSimulationRuntime();
-const server = createMobileWeb3McpServer({
-  coordinator: runtime.coordinator,
-  apps: runtime.apps,
-  trustedApprovalPublicKeyPem: runtime.ownerAuthority.publicKeyPem,
-});
-await server.connect(new StdioServerTransport());
-```
-
-`runtime.ownerAuthority` can sign approvals. In the simulation it shares the process so tests can act as the owner. Never expose it to the agent.
-
-To start the bundled command from the repository root:
-
-```bash
-pnpm build
-node packages/mcp-server/dist/cli.js
-```
+See [`docs/mcp-setup.md`](../../docs/mcp-setup.md) for copy-pasteable configs for Claude Desktop, Claude Code, Cursor, and generic MCP hosts.
 
 ## Limits
 
-- **The bundled command cannot complete a conversion yet.** It creates an owner key at startup and never exports it, so nobody can sign for it. Listing apps, balances and quotes work; conversion requests are refused. It does not yet accept an external owner public key, and this package does not yet include an owner signer.
-- To use an external signer today, build your own server with `createMobileWeb3McpServer` and a coordinator whose policy evaluator verifies with the owner's public key.
+- Without an external owner public key, `mobile-web3-mcp` logs a warning to stderr and keeps conversions locked (listing apps, balances, and quotes still work).
 - The bundled runtime is a local simulation with fictional apps and no real funds. Its state is lost on restart.
 
 ## License
