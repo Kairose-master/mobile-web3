@@ -13,3 +13,6 @@ xcuserdata/
 .env.local
 # x402 consumption store (default lives outside the repo; this guards custom $X402_CONSUMPTION_DB paths)
 *x402-consumption*.sqlite*
+# Maroo testnet: keys belong in ~/.mobile-web3/maroo-testnet.env; deployment records are local
+maroo-testnet*.env
+scripts/maroo-testnet/.deployment*.json

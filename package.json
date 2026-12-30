@@ -9,11 +9,14 @@
     "demo": "pnpm --filter @mobile-web3/demo demo",
     "test:contracts": "cd contracts && forge test -vv",
     "demo:ui": "pnpm --filter @mobile-web3/demo demo:ui",
-    "typecheck": "pnpm -r build",
+    "typecheck": "pnpm -r build && tsc -p scripts/maroo-testnet/tsconfig.json",
     "demo:sim": "pnpm build && pnpm --filter @mobile-web3/demo demo",
     "demo:x402-anvil": "pnpm --filter @mobile-web3/demo demo:x402-anvil",
     "conformance": "pnpm --filter @mobile-web3/conformance conformance",
-    "partner-server": "tsx examples/partner-server/cli.ts"
+    "partner-server": "tsx examples/partner-server/cli.ts",
+    "maroo:deploy": "tsx scripts/maroo-testnet/deploy.ts",
+    "maroo:e2e": "tsx scripts/maroo-testnet/e2e.ts",
+    "maroo:partner": "tsx scripts/maroo-testnet/partner-testnet.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
