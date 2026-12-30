@@ -120,7 +120,7 @@ x402 결제는 소유자 승인을 거치지 **않습니다.** 클라이언트�
 
 [활용 사례 예제](./examples/use-cases/README.ko.md): v1이 지원하는 범위와 확장이 필요한 부분을 구분한 여덟 가지 승인 시나리오입니다.
 
-[MeshKit 연동 예제](./examples/meshkit/): 이재규 교수(Q00)의 [MeshKit](https://github.com/Q00/meshkit)으로 파트너 서버 앞단에서 앱 간 MCP 호출과 영수증에 서명합니다. 전환은 소유자의 서명으로만 승인됩니다.
+[MeshKit 연동 예제](./examples/meshkit/): 이재규 교수(Q00)의 [MeshKit](https://github.com/Q00/meshkit)으로 파트너 서버 앞단에서 앱 간 MCP 호출과 영수증에 서명합니다. 전환은 소유자의 서명으로만 승인됩니다. `--maroo`는 Maroo 테스트넷에서 정산하고, [`examples/meshkit/ios`](./examples/meshkit/ios/)는 MeshKit Swift SDK로 만든 Swift 클라이언트입니다.
 
 ## 패키지와 아키텍처
 

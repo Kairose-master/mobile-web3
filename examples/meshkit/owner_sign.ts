@@ -7,6 +7,8 @@
  * TEST-ONLY: signs with a public Anvil key and approves without asking. A real wallet
  * keeps its key away from the agent and signs only after the owner confirms the terms.
  *
+ * --maroo signs for the Maroo testnet partner instead of the example partner.
+ *
  * --forge-with-agent-key replaces the signature with one made by the agent's key, to
  * show that the partner refuses it.
  */
@@ -19,8 +21,16 @@ import { createExamplePartnerServer } from "../partner-server/server.js";
 const quote = JSON.parse(await text(process.stdin)) as ProtocolQuote;
 
 // The wallet pins the partner it registered with. It must not take the signing domain
-// from the agent. This reads the example's configuration and does not start a server.
-const { partnerId, chainId, verifyingContract } = createExamplePartnerServer().manifest;
+// from the agent: a quote from any other partner is refused, and a different contract or
+// chain makes the partner reject the signature.
+const MAROO_TESTNET_PARTNER = {
+  partnerId: "maroo-testnet-partner",
+  chainId: 4100101,
+  verifyingContract: "0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732",
+} as const;
+const { partnerId, chainId, verifyingContract } = process.argv.includes("--maroo")
+  ? MAROO_TESTNET_PARTNER
+  : createExamplePartnerServer().manifest; // Reads the example's configuration; starts no server.
 if (quote.partnerId !== partnerId) throw new Error(`Unknown partner: ${quote.partnerId}`);
 
 const { quoteHash, ...unsigned } = quote;

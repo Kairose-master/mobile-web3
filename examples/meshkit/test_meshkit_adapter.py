@@ -10,6 +10,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.request
@@ -17,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
@@ -41,6 +43,7 @@ from meshkit import mcpv2
 from meshkit.trust import MeshValidationError
 
 import mesh_ids as ids
+import agent_caller
 from agent_caller import (
     MeshCaller,
     MeshRejected,
@@ -48,8 +51,18 @@ from agent_caller import (
     convert_payload,
     public_key_base64,
     request_without_approval,
+    wait_for_settlement,
 )
-from partner_mesh_server import INVOCATION_POLICIES, PartnerAdapter, PartnerClient, PartnerUnavailable
+from partner_mesh_server import (
+    INVOCATION_POLICIES,
+    MeshServer,
+    PartnerAdapter,
+    PartnerClient,
+    PartnerUnavailable,
+    StateStore,
+    load_callers,
+    trusted_caller,
+)
 
 AMOUNT = 1000
 
@@ -68,7 +81,7 @@ class Process:
         return os.pread(self._log.fileno(), 1 << 20, 0).decode()
 
     def read_value(self, label: str) -> str:
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             match = re.search(rf"^{label}: *(\S+)\n", self.output(), re.MULTILINE)
             if match:
@@ -88,16 +101,42 @@ class Process:
         self._log.close()
 
 
+def start_partner(test, script: str = "examples/partner-server/cli.ts") -> str:
+    """Starts a partner for a test class and returns its URL."""
+    partner = Process(["node", "--import", "tsx", script], {"PORT": "0"})
+    test.addClassCleanup(partner.stop)
+    return partner.read_value("Partner server")
+
+
+def start_adapter(partner_url: str, db: Path, *options: str) -> Process:
+    command = [sys.executable, str(HERE / "partner_mesh_server.py"), "--port", "0", "--partner-url", partner_url]
+    return Process([*command, "--nonce-db", str(db), *options])
+
+
+def connect(adapter: Process, seed: bytes, **identity: str) -> MeshCaller:
+    return MeshCaller(
+        adapter.read_value("MeshKit adapter"), adapter.read_value("Receipt public key"), seed, **identity
+    )
+
+
+def temporary_directory(test) -> Path:
+    directory = tempfile.TemporaryDirectory()
+    getattr(test, "addClassCleanup" if isinstance(test, type) else "addCleanup")(directory.cleanup)
+    return Path(directory.name)
+
+
 class AdapterTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        partner = Process(["node", "--import", "tsx", "examples/partner-server/cli.ts"], {"PORT": "0"})
-        cls.addClassCleanup(partner.stop)
-        cls.partner_url = partner.read_value("Partner server")
+        cls.partner_url = start_partner(cls)
         cls.seed = secrets.token_bytes(32)
-        command = [sys.executable, str(HERE / "partner_mesh_server.py"), "--port", "0"]
-        command += ["--partner-url", cls.partner_url, "--caller-public-key", public_key_base64(cls.seed)]
-        cls.adapter = Process(command)
+        # The single-caller mode. AccessTest covers --callers.
+        cls.adapter = start_adapter(
+            cls.partner_url,
+            temporary_directory(cls) / "state" / "nonces.sqlite3",
+            "--caller-public-key",
+            public_key_base64(cls.seed),
+        )
         cls.addClassCleanup(cls.adapter.stop)
         cls.mesh_url = cls.adapter.read_value("MeshKit adapter")
         cls.receipt_key = cls.adapter.read_value("Receipt public key")
@@ -150,6 +189,7 @@ class AdapterTest(unittest.TestCase):
         request = self.caller.sign(ids.CONVERT, payload)
         receipt = self.caller.send(request)
         self.assertEqual((receipt.status, receipt.result["state"]), ("completed", "SETTLED"))
+        self.assertEqual(receipt.result["partner_receipt_verified"], "true")
         self.assertEqual(receipt.result["conversion_id"], json.loads(approved)["conversionId"])
         self.assertEqual(json.loads(receipt.result["partner_receipt_json"])["receiptId"], receipt.result["receipt_id"])
         self.assertEqual(self.balance(), before - AMOUNT)
@@ -165,6 +205,7 @@ class AdapterTest(unittest.TestCase):
         with self.subTest("status"):
             status = self.caller.call(ids.STATUS, {"conversion_id": receipt.result["conversion_id"]})
             self.assertEqual(status.result["state"], "SETTLED")
+            self.assertEqual(status.result["partner_receipt_verified"], "true")
         self.assertEqual(self.balance(), before - AMOUNT)
 
     def test_concurrent_replays_are_accepted_once(self):
@@ -244,17 +285,337 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual([line.split(":")[0] for line in lines], ["MeshKit adapter", "Receipt public key"])
 
 
+class NonceStoreTest(unittest.TestCase):
+    def test_replay_is_rejected_after_a_restart(self):
+        partner_url = start_partner(type(self))
+        db = temporary_directory(self) / "nonces.sqlite3"
+        seed = secrets.token_bytes(32)
+        options = ("--caller-public-key", public_key_base64(seed))
+
+        first = start_adapter(partner_url, db, *options)
+        try:
+            caller = connect(first, seed)
+            request = caller.sign(ids.STATUS, {"conversion_id": "0x" + "00" * 32})
+            self.assertEqual(caller.send(request).status, "refused")
+        finally:
+            first.stop()
+
+        second = start_adapter(partner_url, db, *options)
+        self.addCleanup(second.stop)
+        caller = connect(second, seed)
+        with self.assertRaises(MeshRejected) as caught:
+            caller.send(request)
+        self.assertEqual(caught.exception.code, "replay_detected")
+        self.assertEqual(caller.call(ids.STATUS, request.payload).status, "refused")  # A new nonce works.
+
+    def test_two_stores_on_one_file_reserve_a_nonce_once(self):
+        db = temporary_directory(self) / "nonces.sqlite3"
+        stores = [StateStore(db), StateStore(db)]
+        for store in stores:
+            self.addCleanup(store.close)
+        with ThreadPoolExecutor(8) as pool:
+            results = list(pool.map(lambda i: stores[i % 2].reserve_nonce("app", "key", "nonce"), range(16)))
+        self.assertEqual(results.count(True), 1)
+        self.assertTrue(stores[0].reserve_nonce("other-app", "key", "nonce"))
+
+    def test_nonces_are_kept_for_the_whole_window(self):
+        store = StateStore(temporary_directory(self) / "nonces.sqlite3")
+        self.addCleanup(store.close)
+
+        def age(seconds: float) -> None:
+            with store._db:
+                store._db.execute("UPDATE nonces SET reserved_at = reserved_at - ?", (seconds,))
+
+        self.assertTrue(store.reserve_nonce("app", "key", "nonce"))
+        age(600)  # A request dated 5 minutes ahead is still fresh after almost 10 minutes.
+        self.assertFalse(store.reserve_nonce("app", "key", "nonce"))
+        age(61)
+        self.assertTrue(store.reserve_nonce("app", "key", "nonce"))
+
+
+class AccessTest(unittest.TestCase):
+    """Two trusted apps, each allowed to act for one user."""
+
+    @classmethod
+    def setUpClass(cls):
+        directory = temporary_directory(cls)
+        partner_url = start_partner(cls, "examples/meshkit/test_partner.ts")
+        seeds = {name: secrets.token_bytes(32) for name in ("one", "two")}
+        identities = {name: {"app_id": f"app.{name}", "bundle_id": f"bundle.{name}", "key_id": f"key-{name}"} for name in seeds}
+        cls.users = {"one": "user-demo", "two": "user-two"}
+        callers = [
+            {**identities[name], "public_key_base64": public_key_base64(seed), "users": [cls.users[name]]}
+            for name, seed in seeds.items()
+        ]
+        file = directory / "callers.json"
+        file.write_text(json.dumps(callers))
+        adapter = start_adapter(partner_url, directory / "state.sqlite3", "--callers", str(file))
+        cls.addClassCleanup(adapter.stop)
+        cls.adapter, cls.seeds, cls.identities = adapter, seeds, identities
+        cls.callers = {name: connect(adapter, seeds[name], **identities[name]) for name in seeds}
+
+    def quote(self, name: str, user: str):
+        return self.callers[name].call(ids.QUOTE, {"user_id": user, "direction": "outbound", "amount_in": str(AMOUNT)})
+
+    def approved(self, name: str) -> str:
+        receipt = self.quote(name, self.users[name])
+        self.assertEqual(receipt.status, "completed", receipt.result)
+        return ask_owner(receipt.result["quote_json"])
+
+    def assert_forbidden(self, receipt) -> dict:
+        self.assertEqual((receipt.status, receipt.result.get("error_code")), ("refused", "ADAPTER_FORBIDDEN"))
+        return receipt.result
+
+    def test_each_caller_can_act_only_for_its_user(self):
+        for name, other in (("one", "two"), ("two", "one")):
+            with self.subTest(caller=name):
+                approved = self.approved(name)
+                self.assert_forbidden(self.quote(other, self.users[name]))
+                # The other caller holds a genuine owner approval, but for a user it may not act for.
+                self.assert_forbidden(self.callers[other].call(ids.CONVERT, convert_payload(approved)))
+                receipt = self.callers[name].call(ids.CONVERT, convert_payload(approved))
+                self.assertEqual(receipt.status, "completed", receipt.result)  # So nothing was forwarded before.
+
+                lookup = {"conversion_id": receipt.result["conversion_id"]}
+                self.assertEqual(self.callers[name].call(ids.STATUS, lookup).result["state"], "SETTLED")
+                existing = self.assert_forbidden(self.callers[other].call(ids.STATUS, lookup))
+                missing = self.assert_forbidden(
+                    self.callers[other].call(ids.STATUS, {"conversion_id": "0x" + secrets.token_hex(32)})
+                )
+                self.assertEqual(existing, missing)
+
+    def test_a_refused_conversion_does_not_claim_its_id(self):
+        approved = self.approved("one")
+        receipt = self.callers["one"].call(ids.CONVERT, convert_payload(approved))
+        self.assertEqual(receipt.status, "completed", receipt.result)
+        stolen = json.dumps({**json.loads(approved), "userId": self.users["two"]})
+        refused = self.callers["two"].call(ids.CONVERT, convert_payload(stolen))
+        self.assertEqual(refused.status, "refused")
+        self.assertTrue(refused.result["error_code"].startswith("MW3_"))
+        self.assert_forbidden(self.callers["two"].call(ids.STATUS, {"conversion_id": receipt.result["conversion_id"]}))
+
+    def test_unreadable_or_ambiguous_conversions_are_forbidden(self):
+        for body in ("{}", "[]", "not json", '{"userId": ["user-two"]}', '{"userId": "user-demo", "userId": "user-two"}'):
+            with self.subTest(body):
+                self.assert_forbidden(self.callers["two"].call(ids.CONVERT, convert_payload(body)))
+
+    def test_unknown_callers_are_rejected(self):
+        one, two = self.identities["one"], self.identities["two"]
+        for label, seed, identity, code in (
+            ("unknown app", self.seeds["one"], {**one, "app_id": "app.three"}, "trusted_caller_mismatch"),
+            ("key ID of another app", self.seeds["one"], {**one, "key_id": two["key_id"]}, "trusted_caller_mismatch"),
+            ("bundle ID of another app", self.seeds["one"], {**one, "bundle_id": two["bundle_id"]}, "caller_bundle_claim_mismatch"),
+            ("name of another app", self.seeds["one"], two, "signature_mismatch"),
+        ):
+            with self.subTest(label), self.assertRaises(MeshRejected) as caught:
+                connect(self.adapter, seed, **identity).call(ids.STATUS, {"conversion_id": "0x" + "00" * 32})
+            self.assertEqual(caught.exception.code, code)
+
+    def test_ambiguous_submission_is_bound_to_its_quote(self):
+        """If the partner's answer was lost, a status lookup still needs the right quote hash."""
+        conversion_id = "0x" + "ab" * 32
+        answers = {"up": False}
+
+        class Partner:
+            def call(self, method, path, *_args):
+                if not answers["up"]:
+                    raise PartnerUnavailable("down")
+                if path == "/v1/manifest":
+                    return 200, {}
+                return 200, {
+                    "conversionId": conversion_id, "state": "SETTLED", "receiptId": "r", "quoteHash": "0x" + "11" * 32,
+                }
+
+        for quote_hash, expected in (("0x" + "11" * 32, "completed"), ("0x" + "22" * 32, "refused")):
+            with self.subTest(expected):
+                state = StateStore(temporary_directory(self) / "state.sqlite3")
+                self.addCleanup(state.close)
+                adapter = PartnerAdapter(Partner(), state, verify_receipt=lambda *_: True)
+                caller = trusted_caller("", frozenset({"user-two"}))
+                request = {"conversionId": conversion_id, "userId": "user-two", "quoteHash": quote_hash}
+                answers["up"] = False
+                self.assertEqual(adapter.handle(ids.CONVERT, convert_payload(json.dumps(request)), caller)[0], "unknown")
+                answers["up"] = True
+                self.assertEqual(adapter.handle(ids.STATUS, {"conversion_id": conversion_id}, caller)[0], expected)
+
+    def test_invalid_callers_files_are_refused(self):
+        key = public_key_base64(secrets.token_bytes(32))
+        entry = {"app_id": "a", "bundle_id": "b", "key_id": "k", "public_key_base64": key, "users": ["u"]}
+        file = temporary_directory(self) / "callers.json"
+        file.write_text(json.dumps([entry]))
+        self.assertEqual(load_callers(str(file))[0].users, {"u"})
+        for label, content in (
+            ("empty", []),
+            ("not a list", entry),
+            ("no users", [{**entry, "users": []}]),
+            ("users is a string", [{**entry, "users": "user"}]),
+            ("bad key", [{**entry, "public_key_base64": "AAAA"}]),
+            ("unknown field", [{**entry, "admin": True}]),
+            ("shared key", [entry, {**entry, "app_id": "other"}]),
+            ("same identity", [entry, {**entry, "public_key_base64": public_key_base64(secrets.token_bytes(32))}]),
+        ):
+            with self.subTest(label), self.assertRaises(ValueError):
+                file.write_text(json.dumps(content))
+                load_callers(str(file))
+
+
+class PartnerReceiptTest(unittest.TestCase):
+    """The real partner and verifier, with a partner connection that changes some answers."""
+
+    @classmethod
+    def setUpClass(cls):
+        class ChangingPartner(PartnerClient):
+            change_receipt = change_manifest = staticmethod(lambda body: body)
+
+            def call(self, method, path, *args):
+                status, body = super().call(method, path, *args)
+                if status in (200, 201) and path.startswith("/v1/conversions"):
+                    body = self.change_receipt(body)
+                elif path == "/v1/manifest":
+                    body = self.change_manifest(body)
+                return status, body
+
+        cls.partner = ChangingPartner(start_partner(cls))
+        seed, receipt_seed = secrets.token_bytes(32), secrets.token_bytes(32)
+        state = StateStore(temporary_directory(cls) / "state.sqlite3")
+        cls.addClassCleanup(state.close)
+        server = MeshServer(0, cls.partner, [trusted_caller(public_key_base64(seed))], receipt_seed, state)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        cls.addClassCleanup(server.server_close)
+        cls.addClassCleanup(server.shutdown)
+        cls.caller = MeshCaller(f"http://127.0.0.1:{server.server_port}", public_key_base64(receipt_seed), seed)
+
+    def tearDown(self):
+        for name in ("change_receipt", "change_manifest"):
+            self.partner.__dict__.pop(name, None)
+
+    def convert(self):
+        payload = {"user_id": "user-demo", "direction": "outbound", "amount_in": str(AMOUNT)}
+        approved = ask_owner(self.caller.call(ids.QUOTE, payload).result["quote_json"])
+        return convert_payload(approved)
+
+    def assert_invalid(self, receipt) -> None:
+        self.assertEqual(
+            (receipt.status, receipt.result.get("error_code")), ("unknown", "ADAPTER_PARTNER_RECEIPT_INVALID")
+        )
+        self.assertNotIn("state", receipt.result)
+        self.assertNotIn("partner_receipt_verified", receipt.result)
+
+    def test_tampered_receipts_are_never_completed(self):
+        payload = self.convert()
+        self.partner.change_receipt = lambda receipt: {**receipt, "settlementTxHash": "0x" + "11" * 32}
+        self.assert_invalid(self.caller.call(ids.CONVERT, payload))
+        # The conversion did settle, so the same submission succeeds once the answer is genuine.
+        self.tearDown()
+        genuine = self.caller.call(ids.CONVERT, payload)
+        self.assertEqual((genuine.status, genuine.result["partner_receipt_verified"]), ("completed", "true"))
+
+        lookup = {"conversion_id": genuine.result["conversion_id"]}
+        for label, change in (
+            ("state", lambda r: {**r, "state": "REVERSED"}),
+            ("amount", lambda r: {**r, "amountOut": "1"}),
+            ("signature", lambda r: {**r, "signature": "0x" + "00" * 64}),
+            ("trailing characters", lambda r: {**r, "signature": r["signature"] + "zz"}),
+            ("unknown key", lambda r: {**r, "signerKid": "other"}),
+            ("another manifest key", lambda r: {**r, "signerKid": "receipt-key-2"}),
+            ("no signature", lambda r: {k: v for k, v in r.items() if k != "signature"}),
+        ):
+            with self.subTest(label):
+                self.partner.change_receipt = change
+                self.assert_invalid(self.caller.call(ids.STATUS, lookup))
+        self.tearDown()
+
+        def change_keys(**changes):
+            return lambda manifest: {**manifest, "keys": [{**key, **changes} for key in manifest["keys"]]}
+
+        for label, change in (
+            ("revoked key", change_keys(status="revoked")),
+            ("another public key", change_keys(publicKey="0x" + secrets.token_hex(32))),
+        ):
+            with self.subTest(label):
+                self.partner.change_manifest = change
+                self.assert_invalid(self.caller.call(ids.STATUS, lookup))
+
+    def test_genuine_receipt_for_another_conversion_is_not_accepted(self):
+        first = self.caller.call(ids.CONVERT, self.convert())
+        second = self.caller.call(ids.CONVERT, self.convert())
+        other = json.loads(second.result["partner_receipt_json"])
+        self.partner.change_receipt = lambda _receipt: other
+        receipt = self.caller.call(ids.STATUS, {"conversion_id": first.result["conversion_id"]})
+        self.assertEqual((receipt.status, receipt.result["error_code"]), ("unknown", "ADAPTER_OUTCOME_UNKNOWN"))
+
+
+class MarooFlowTest(unittest.TestCase):
+    """The parts of --maroo that need no testnet."""
+
+    def wait(self, *answers: tuple[str, dict], timeout: float = 5):
+        receipts = iter(answers)
+
+        class Caller:
+            def call(self, _capability, _payload):
+                status, result = next(receipts, answers[-1])
+                return SimpleNamespace(status=status, result={"partner_receipt_verified": "true", **result})
+
+        interval, agent_caller.POLL_SECONDS = agent_caller.POLL_SECONDS, 0.01
+        try:
+            return wait_for_settlement(Caller(), "0x" + "00" * 32, timeout)
+        finally:
+            agent_caller.POLL_SECONDS = interval
+
+    def test_wallet_in_maroo_mode_refuses_the_example_partner(self):
+        partner = PartnerClient(start_partner(type(self)))
+        _, manifest = partner.call("GET", "/v1/manifest")
+        body = {"direction": "outbound", "userId": "user-demo", "amountIn": str(AMOUNT)}
+        body |= {name: manifest[name] for name in ("protocolVersion", "partnerId")}
+        _, quote = partner.call("POST", "/v1/quotes", json.dumps(body))
+        for options, code in (((), 0), (("--maroo",), 1)):
+            with self.subTest(options):
+                result = subprocess.run(
+                    [*agent_caller.OWNER_SIGNER, *options],
+                    input=json.dumps(quote), capture_output=True, text=True, cwd=REPO_ROOT, timeout=60,
+                )
+                self.assertEqual(result.returncode, code)
+        self.assertIn("Unknown partner: example-partner", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def test_waits_for_a_settled_receipt_with_a_transaction(self):
+        settled = ("completed", {"state": "SETTLED", "tx_hash": "0x1"})
+        lost = ("unknown", {"error_code": "ADAPTER_OUTCOME_UNKNOWN"})
+        receipt = self.wait(("completed", {"state": "APPROVED"}), lost, ("completed", {"state": "SETTLING"}), settled)
+        self.assertEqual(receipt.result["tx_hash"], "0x1")
+
+    def test_anything_else_is_not_reported_as_settled(self):
+        for label, answer, timeout in (
+            ("no transaction", ("completed", {"state": "SETTLED"}), 5),
+            ("unverified", ("completed", {"state": "SETTLED", "tx_hash": "0x1", "partner_receipt_verified": "false"}), 5),
+            ("other final state", ("completed", {"state": "RELEASED"}), 5),
+            ("refused", ("refused", {"error_code": "MW3_NOT_FOUND"}), 5),
+            ("timeout", ("completed", {"state": "SETTLING"}), 0.05),
+        ):
+            with self.subTest(label), self.assertRaises(AssertionError):
+                self.wait(answer, timeout=timeout)
+
+
 class OutcomeTest(unittest.TestCase):
-    """How partner responses map to receipt statuses, using a stub partner."""
+    """How partner responses map to receipt statuses, using a stub partner.
+
+    The stub receipts are unsigned, so these tests skip verification. PartnerReceiptTest covers it.
+    """
 
     ID = "0x" + "ab" * 32
 
     def convert(self, status: int, body: dict) -> str:
         class StubPartner:
-            def call(self, *_args):
-                return status, body
+            def call(self, _method, path, *_args):
+                return (200, {}) if path == "/v1/manifest" else (status, body)
 
-        return PartnerAdapter(StubPartner()).handle(ids.CONVERT, convert_payload(json.dumps({"conversionId": self.ID})))[0]
+        return self.handle(StubPartner(), json.dumps({"conversionId": self.ID}))
+
+    def handle(self, partner, body: str) -> str:
+        state = StateStore(temporary_directory(self) / "state.sqlite3")
+        self.addCleanup(state.close)
+        adapter = PartnerAdapter(partner, state, verify_receipt=lambda *_: True)
+        return adapter.handle(ids.CONVERT, convert_payload(body), trusted_caller(""))[0]
 
     def receipt(self, **overrides) -> dict:
         return {"conversionId": self.ID, "state": "SETTLED", "receiptId": "receipt_1", **overrides}
@@ -279,7 +640,7 @@ class OutcomeTest(unittest.TestCase):
             def call(self, *_args):
                 raise PartnerUnavailable("down")
 
-        self.assertEqual(PartnerAdapter(DownPartner()).handle(ids.CONVERT, convert_payload("{}"))[0], "unknown")
+        self.assertEqual(self.handle(DownPartner(), "{}"), "unknown")
 
     def test_partner_url_must_be_loopback_http(self):
         for url in ("http://example.com", "https://127.0.0.1", "http://127.0.0.1:1/path", "http://user@127.0.0.1"):
