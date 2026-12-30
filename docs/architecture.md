@@ -1,201 +1,323 @@
-# mobile-web3 아키텍처 (Architecture)
+**Language:** English | [한국어 (Korean)](./architecture.ko.md)
 
-> **독립 오픈소스 프로토타입 고지**: `mobile-web3`는 Apache-2.0 독립 오픈소스 프로젝트이며 Maroo(Hashed Open Finance)와 제휴하거나 보증받지 않았습니다. 샘플 파트너 앱은 모두 가상 앱(`fictional: true`)입니다.
+# mobile-web3 architecture
 
----
+mobile-web3 is an open-source App2App SDK where AI agents can only request conversions between in-app points and a KRW stablecoin, and only the owner can approve them. Its x402 v2 native-coin payments can also be used on their own.
 
-## 1. 설계 원칙
+> This is an independent Apache-2.0 prototype, not affiliated with or endorsed by Maroo (Hashed Open Finance). All partner apps are fictional, and no real funds move.
 
-1. **구조화 App2App 우선**: 파트너 앱은 `manifest`, `getBalance`, `quote`, `hold`, `commit`, `release`, `credit`, `spendInApp`, 상태 조회(`getCreditStatus`) 인터페이스를 노출합니다. 모든 가치 이동은 `idempotencyKey`에 묶입니다.
-2. **모델 투입 전 결정적 IFC와 1회용 승인**: 민감 데이터는 LLM에 들어가기 전에 차단·마스킹합니다. 가치 이동에는 정확한 견적 내용에 바인딩된 Ed25519 1회용 승인 토큰이 필요하며, 문제가 있으면 Fail-Closed로 거부합니다.
-3. **화면 제어는 보조 수단**: `@mobilenext/mobile-mcp` 경로는 드라이버 경계의 기본 거부 허용목록과 Fail-Closed 잠금 감지를 거치며, 가치 이동은 `DENY_SCREEN_CONTROL_VALUE_TRANSFER`로 차단합니다.
-4. **범용 프로토콜은 공식 OSS 재사용**: `@a2a-js/sdk`, `@maroo-chain/viem`, `viem`, `@x402/core`, `@mobilenext/mobile-mcp`, `@modelcontextprotocol/sdk`를 사용합니다.
+**Contents**
 
----
-
-## 2. 모노레포 구조
-
-| 경로 | 역할 | 재사용 OSS | 실행 계층 |
-| :--- | :--- | :--- | :--- |
-| `packages/shared` | 공유 타입, 정규화 JSON, SHA-256 | `node:crypto` | — |
-| `packages/policy-ifc` | 사전 IFC 필터, Ed25519 1회용 승인, 정책 엔진 | `node:crypto` | 로컬 |
-| `packages/app2app` | Value Interface, 가상 앱 2종, `ConversionCoordinator`(멱등성·조정), 서명 영수증 | — | 시뮬레이션 |
-| `packages/a2a` | Agent Card, `@a2a-js/sdk` JSON-RPC 서버·클라이언트, 서명 봉투, ReplayGuard, 한도 | `@a2a-js/sdk` | 로컬 HTTP |
-| `packages/web3-settlement` | Maroo 로컬 시뮬레이터, `MarooViemAdapter`, 풀 컨트랙트 클라이언트, x402(`x402.ts`: 헤더 코덱·ERC-7528 상수, `x402-native.ts`: `transaction-proof` 퍼실리테이터·미들웨어·클라이언트), 테스트넷 읽기 전용 검증 | `@maroo-chain/viem`, `viem`, `@x402/core` | 시뮬레이션 / Anvil / 테스트넷 읽기 전용 |
-| `contracts/` | `OkrwConversionPool.sol`(네이티브 OKRW 풀 + 입금 에스크로) | — (forge-std 미사용, 치트코드 인터페이스를 테스트 안에 정의) | Anvil |
-| `packages/phone-control` | `MobileMcpDriver`(Fail-Closed 잠금 감지), `allowlist.ts`(`AllowlistedDeviceDriver`, 기본 거부 허용목록), `MockPhoneDriver`, OpenAI 호환 모델 백엔드, 가치 이동 차단 | `@mobilenext/mobile-mcp`, `@modelcontextprotocol/sdk` | 모의 / 실제 기기(선택) |
-| `packages/mcp-server` | MCP 서버(도구 7종 + 리소스 `mobile-web3://apps`), stdio CLI(`mobile-web3-mcp`), 로컬 시뮬레이션 런타임 | `@modelcontextprotocol/sdk`, `zod` | 시뮬레이션 (stdio) |
-| `packages/demo` | CLI 데모(`pnpm demo`), 웹 UI(`pnpm demo:ui`, 포트 3402) | `node:http` | 시뮬레이션 |
+1. [Agent requests, owner approves](#1-agent-requests-owner-approves)
+2. [Information flow and policy](#2-information-flow-and-policy)
+3. [Bidirectional conversion](#3-bidirectional-conversion)
+4. [OKRW settlement](#4-okrw-settlement)
+5. [x402 v2 native payments](#5-x402-v2-native-payments)
+6. [MCP server](#6-mcp-server)
+7. [Agent-to-agent requests](#7-agent-to-agent-requests)
+8. [Allowlisted phone control](#8-allowlisted-phone-control)
+9. [Packages](#9-packages)
+10. [What has been tested](#10-what-has-been-tested)
+11. [Known limits](#11-known-limits)
 
 ---
 
-## 3. 네이티브 OKRW (18 decimals)
+## 1. Agent requests, owner approves
 
 ```
-Maroo OKRW = 네이티브 가스 코인 (ERC-20 아님), 1 OKRW = 10^18 wei
-  온체인 : msg.value / address(this).balance / call{value:}
-  오프체인: eth_getBalance (MarooViemAdapter.getNativeBalance)
-  IOkrw 프리컴파일 0x1000...0001 : getParams() / 권한 있는 mint() 전용 (잔액·전송 경로 아님)
-  IAgent 프리컴파일 0x1000...000A : getParams() -> ERC-8004 레지스트리 주소
+ Agent                      Coordinator                     Owner
+   |                             |                            |
+   |-- 1. get quote ------------>|  nothing moves             |
+   |<- 2. consent payload -------|                            |
+   |                             |                            |
+   |-- 3. ask for approval ---------------------------------->|
+   |                             |      4. review and sign    |
+   |<- 5. one-time approval ----------------------------------|
+   |                             |                            |
+   |-- 6. convert + approval --->|                            |
+   |                             |  7. check quote and policy |
+   |                             |  8. move points and OKRW   |
+   |<- 9. signed receipt --------|                            |
 ```
 
-모든 주소와 체인 ID는 `MAROO_*` 환경변수로 덮어쓸 수 있습니다. `verify-maroo-testnet.ts`는 `MAROO_CHAIN_ID`가 없으면 RPC에서 체인 ID를 조회합니다.
+| Role | Can | Cannot |
+| :--- | :--- | :--- |
+| Agent | Read balances, get quotes, submit requests | Sign an approval or change an approved quote |
+| Owner | Approve one exact quote | Approve in advance or without limits: each approval covers one quote, once, and expires |
+| Coordinator | Run a conversion the policy allows | Convert without a policy decision of `allow` |
+| Partner app | Set rates and caps, hold and credit its own points | Move the user's OKRW |
+
+The approval covers the whole consent payload: direction, app, quote ID, amounts, rate, recipient or payer, and expiry. If any of these changes, the payload hash no longer matches and the request is denied.
+
+This guarantee depends on **where the owner's key lives**. The agent, and any server the agent controls, should have only the owner's public key. The examples and demos hold the owner's key in the same process so they can run as one program. That is a simulation shortcut, not a deployment model.
+
+### Structured calls come first
+
+Partner apps expose a typed interface, `PartnerValueApp`. The SDK never moves value by operating another app's screen: `App2AppRouter` refuses value-moving actions that lack a structured handler, and phone control blocks them separately ([section 8](#8-allowlisted-phone-control)).
+
+To connect your own app, see the [custom partner app example](../examples/custom-partner-app/README.md).
 
 ---
 
-## 4. `OkrwConversionPool.sol` 에스크로 수명주기
+## 2. Information flow and policy
 
-```
-역할: issuer(불변) = fund / withdraw / setCoordinator / setMaxPerTx / setPaused
-      coordinator  = settle / releaseInbound / refundInbound
-가용 유동성 = address(this).balance - totalEscrowed   (에스크로 금액은 출금·정산에 쓸 수 없음)
+Both layers live in `packages/policy-ifc`. Their decisions are deterministic code; no model is involved.
 
-[출금 / Outbound]  settle(conversionId, recipient, amount)
-   검사: 미정지, amount ≤ maxPerTx, conversionId 미사용, amount ≤ 가용 유동성
-   → outboundSettlements[id] 기록 → 네이티브 OKRW 전송        (getOutboundStatus로 조회)
+### Before the model: filter context
 
-[입금 / Inbound]  depositInbound(conversionId, payer){value}
-                       │  state: None → Escrowed, totalEscrowed += value
-          ┌────────────┴─────────────┐
-   releaseInbound(id)          refundInbound(id)
-   Escrowed → Released         Escrowed → Refunded
-   (풀 유동성으로 편입)          (payer에게 전액 반환)
-                                         (getInboundEscrow로 조회)
-```
+`filterContextForModel` checks the sensitivity label on each context item before a prompt is built.
 
-모든 상태 변경 함수에는 재진입 방지(`nonReentrant`)가 걸려 있고, 상태를 먼저 기록한 뒤 전송합니다. 같은 `conversionId`를 다시 쓰면 `DuplicateConversion`, 잘못된 상태에서 전이를 시도하면 `InvalidEscrowState`로 되돌립니다.
+| Label | Default |
+| :--- | :--- |
+| `public`, `internal` | Passed to the model |
+| `private`, `secret`, `health`, `payment`, `credentials` | Replaced with `[REDACTED:<label>]` |
 
----
+Each decision is written to an audit log. The filter relies on correct labels; it does not inspect the text for secrets.
 
-## 5. 전환 가능 잔액과 비전환 보너스
+### Before an action: evaluate policy
 
-```
-ValueBalance = { available (전환 가능), bonus (비전환 프로모션), held (아웃바운드 hold 중) }
+`PolicyEngine.evaluateActionPolicy` checks a request in this order:
 
-인바운드 credit : available += base,  bonus += base × inboundBonusBps / 10000
-spendInApp      : bonus에서 먼저 차감 → 부족분은 available에서 차감
-아웃바운드 hold : available만 사용 (bonus는 hold/전환 불가)
-```
+1. Refuse covert operation, lock-screen bypass and OS-protection bypass. No approval overrides this.
+2. For payments, require a positive amount within the per-transaction and rolling-period limits.
+3. For `payment`, `send` and `delete`, require an owner approval.
+4. Verify the approval: trusted issuer, Ed25519 signature, not used before, not expired, and matching action, recipient and payload hash.
+5. Mark the approval as used and record the spend.
 
-기본 왕복 환율(인바운드 × 아웃바운드)이 1.0을 넘는 설정은 앱 생성과 `ConversionCoordinator` 등록 시 거부합니다. 240회 랜덤 왕복 속성 테스트로 이를 확인합니다.
+`read`, `navigate` and `input` are allowed without approval. Any other action type requires approval, but the engine has no path that grants it, so those requests never proceed. If the evaluator throws, the coordinator refuses the conversion.
+
+An approval is used up when policy accepts it, even if a later step fails. A retry after such a failure may need a new approval.
 
 ---
 
-## 6. `ConversionCoordinator` 상태 머신
+## 3. Bidirectional conversion
 
-### 공통 사전 검사
+`ConversionCoordinator` in `packages/app2app` handles both directions.
+
+### Balances
+
+| Balance | Meaning |
+| :--- | :--- |
+| `available` | Can be converted to OKRW |
+| `bonus` | Promotional points, spendable only inside the app |
+| `held` | Reserved for an outbound conversion in progress |
+
+An inbound conversion adds the base amount to `available` and any promotion to `bonus`. Because `bonus` can never be converted out, a user cannot profit by cycling through the promotion. The coordinator also refuses to register an app whose base rates would return more than was put in.
+
+### Checks before value moves
+
+| Situation | Result |
+| :--- | :--- |
+| Same idempotency key and same request | One execution; every caller gets the same result |
+| Same key, different request | `IDEMPOTENCY_KEY_CONFLICT` |
+| Same quote, different key | `QUOTE_ALREADY_USED` |
+| Expired quote | `QUOTE_EXPIRED` |
+| Missing, wrong or reused approval | Refused by policy |
+
+If a request fails before value moves, its reservation is dropped and the caller can try again.
+
+### Outbound: points to OKRW
+
 ```
-요청(idempotencyKey, quote, consent)
-  ├─ 같은 키·같은 파라미터가 진행 중이거나 완료됨 → 같은 결과 반환 (한 번만 실행)
-  ├─ 같은 키·다른 파라미터          → 충돌로 거부
-  ├─ 다른 키로 같은 견적 재사용      → 거부
-  ├─ 견적 만료                      → 거부 (가치 이동 전 실패면 새 키로 재시도 가능)
-  └─ 동의 토큰이 정확한 견적 내용과 불일치·재사용·만료 → Fail-Closed 거부
+hold points -> settle OKRW to the user
+                 |- succeeded ----------> commit the hold  -> receipt
+                 |- confirmed failure --> release the hold -> receipt
+                 `- outcome unknown ----> keep the hold, mark for reconciliation
 ```
 
-### 아웃바운드 (앱 잔액 → OKRW)
+### Inbound: OKRW to points
+
 ```
-hold ─▶ settle (풀 → 사용자)
-          ├─ 성공                    ─▶ commit ─▶ committed 영수증
-          ├─ 확정 실패               ─▶ release ─▶ failed(compensated) 영수증
-          └─ 결과 불명(타임아웃 등)   ─▶ getOutboundSettlementStatus 조회
-                ├─ settled           ─▶ commit
-                ├─ not_found/failed  ─▶ release
-                └─ unknown/조회 불가  ─▶ pending_reconciliation (hold 유지, 맹목적 release 금지)
-                                          └─ reconcileOutbound(key) 로 나중에 확정
+pay OKRW into the app pool -> credit points
+                                |- succeeded ----------> release escrow, if used -> receipt
+                                |- confirmed failure --> refund OKRW             -> receipt
+                                `- outcome unknown ----> keep the payment, mark for reconciliation
 ```
 
-### 인바운드 (OKRW → 앱 잔액)
-```
-depositInbound (에스크로) ─▶ credit (앱 지급)
-          ├─ 성공                    ─▶ releaseInbound ─▶ credited 영수증
-          ├─ 확정 실패               ─▶ refundInbound  ─▶ failed(compensated) 영수증
-          └─ 결과 불명               ─▶ getCreditStatus 조회
-                ├─ credited          ─▶ releaseInbound (환불하지 않음)
-                ├─ not_found/failed  ─▶ refundInbound
-                └─ unknown/조회 불가  ─▶ pending_reconciliation (에스크로 유지, 맹목적 환불 금지)
-                                          └─ reconcileInbound(key) 로 나중에 확정
-```
+### When the outcome is unknown
 
-결과는 Ed25519 서명 영수증으로 남습니다.
+A timeout does not prove that a payment failed. Refunding at that point could pay twice, so the coordinator first asks the settler (`getOutboundSettlementStatus`) or the partner app (`getCreditStatus`) what happened.
+
+- If the answer is clear, it completes or reverses the conversion.
+- If the answer is `unknown`, or the original error was ambiguous and no success is found, it returns `needsReconciliation: true` and leaves the value in place. Call `reconcileOutbound` or `reconcileInbound` later.
+- If no lookup is implemented and the error was not ambiguous, it treats the step as failed and reverses it.
+
+Implement both lookups. Throw an error with `ambiguous: true` when a call may have gone through.
+
+Two cases need manual handling in this version:
+
+- **Inbound payment errors.** Any error from `payIntoAppPool` is reported as `PAYMENT_FAILED`, with no status lookup. Check the settler before assuming no OKRW moved.
+- **Commit errors after settlement.** `COMMIT_FAILED_AFTER_SETTLEMENT` means the user received OKRW while the points are still held. There is no automatic recovery and no receipt.
+
+### Receipts
+
+Receipts are signed with Ed25519 and contain hashes of the request and response, the approval nonce and a timestamp. Check them with `verifyReceipt`, and pass the expected public key to confirm who signed. Requests refused before value moves have no receipt.
 
 ---
 
-## 7. A2A 전송 (`@a2a-js/sdk` JSON-RPC)
+## 4. OKRW settlement
+
+### OKRW is a native coin
+
+On Maroo, OKRW is the gas coin, not an ERC-20 token. 1 OKRW is 10^18 wei.
+
+- On-chain code uses `msg.value`, `address(this).balance` and `call{value:}`.
+- Off-chain code uses `eth_getBalance`.
+- The `IOkrw` precompile provides `getParams()` and a privileged `mint()`. It is not used for balances or transfers.
+- The `IAgent` precompile provides the ERC-8004 registry addresses.
+
+Chain ID, RPC URL and addresses come from `MAROO_*` environment variables, because testnet resets can change them.
+
+### Settlers
+
+The coordinator moves OKRW through the `OkrwPoolSettler` interface.
+
+| Implementation | Package | Where it runs |
+| :--- | :--- | :--- |
+| `LocalOkrwSimulatorSettler` | `mcp-server` | In memory |
+| `SimulatorPoolSettler` over `MarooLocalSimulatorAdapter` | `demo`, `web3-settlement` | In memory |
+| `OkrwConversionPoolClient.toOkrwPoolSettler()` | `web3-settlement` | An EVM chain; tested on Anvil |
+
+The on-chain adapter's status lookup does not match the interface yet: it returns `{ isSettled, recipient, amount }` where the coordinator expects `{ status, txHash }`. Without a wrapper, a failed outbound settlement stays pending and `reconcileOutbound` cannot resolve it.
+
+### Pool contract
+
+`contracts/src/OkrwConversionPool.sol` holds an issuer's OKRW liquidity and escrows inbound payments.
+
+| Role | Functions |
+| :--- | :--- |
+| Issuer (fixed at deployment) | `fund`, `withdraw`, `setCoordinator`, `setMaxPerTx`, `setPaused` |
+| Coordinator | `settle`, `releaseInbound`, `refundInbound` |
 
 ```
-클라이언트 에이전트                                   ConversionAgent 서버
-  GET /.well-known/agent-card.json  ───────────────▶ Agent Card (quote / convert 스킬)
-  JSON-RPC  SendMessage  | message/send  ──────────▶ 메시지 data part `mobileWeb3Envelope`
-  JSON-RPC  GetTask      | tasks/get     ──────────▶ 헤더 `x-mobile-web3-envelope`
-  JSON-RPC  CancelTask   | tasks/cancel  ──────────▶ 헤더 `x-mobile-web3-envelope`
-  (A2A-Version: 1.0 헤더가 있으면 v1.0, 없으면 v0.3 메서드)
+Outbound   settle(conversionId, recipient, amount)
 
-서버 검사 순서: 봉투 형식·메서드 일치 → 수신자 일치 → Ed25519 서명 → ReplayGuard(nonce+시각)
-             → 작업 소유권 → 건당 한도 → 시간 창 누적 한도(window-limit-exceeded)
-             → 승인자가 호출 에이전트나 서버 에이전트 자신이면 self-approval-forbidden
-             → ConversionCoordinator
+Inbound    depositInbound(conversionId, payer)     None -> Escrowed
+             |- releaseInbound(conversionId)       Escrowed -> Released (joins pool liquidity)
+             `- refundInbound(conversionId)        Escrowed -> Refunded (returned to the payer)
 ```
+
+- Escrowed funds are excluded from liquidity, so they cannot be withdrawn or paid out.
+- Each conversion ID works once. A repeat reverts with `DuplicateConversion`.
+- State is recorded before OKRW is sent, and `withdraw`, `settle` and the escrow functions are guarded against reentrancy.
 
 ---
 
-## 8. x402 v2 네이티브 결제 (`x402-native.ts`)
+## 5. x402 v2 native payments
+
+`packages/web3-settlement` can charge for an HTTP resource in a chain's native coin. It does not need the App2App packages. It implements the x402 v2 `exact` scheme with `assetTransferMethod: "transaction-proof"`, `paymentFlow: "upfront"` and `bindingMode: "signature"`.
 
 ```
-클라이언트                         리소스 서버 (createX402NodeMiddleware)
-  GET /resource  ───────────────▶ 402 + PAYMENT-REQUIRED
-                                   { scheme: exact, network: eip155:<chainId>,
-                                     asset: 0xEeee...EEeE (ERC-7528 네이티브),
-                                     extra: { assetTransferMethod: transaction-proof,
-                                              paymentFlow: upfront, bindingMode: signature } }
-  네이티브 OKRW 전송 (tx) ─▶ 체인
-  바인딩 {amount, asset, domain, network, payTo, payer, requestHash, transactionId}
-    (requestHash = accepted.extra.requestHash 또는 "") → RFC 8785 JCS → EIP-191 서명
-  GET /resource + PAYMENT-SIGNATURE ─▶ X402NativeFacilitator.settle(payload, 서버 paymentRequirements)
-        1 구조: exact / transaction-proof / upfront / bindingMode / accepted == requirements /
-                요청 바인딩 필드 / payload 형식 / maxTimeoutSeconds == 광고 값
-        2 서명: requirements로 만든 바인딩에 EIP-191 ecrecover 또는 ERC-1271
-        3 트랜잭션: receipt 성공, tx.from = payer, tx.to = payTo, value ≥ amount,
-                now ≤ blockTime + maxTimeoutSeconds + 60
-        4 최종성: 확인 깊이 미달 → settlement_pending (기록 없음, 클라이언트는 같은 페이로드로 재시도)
-        5 소비: 기간 재확인 후 SQLite INSERT … ON CONFLICT DO NOTHING
-                키 network:transactionId:payTo:payer (중복 → duplicate_settlement)
-  ◀─────────── 200 + PAYMENT-RESPONSE
+ Client                         Resource server                 EVM chain
+   |-- GET /resource ----------------->|                            |
+   |<- 402 + PAYMENT-REQUIRED ---------|                            |
+   |-- native coin transfer --------------------------------------->|
+   |-- GET + PAYMENT-SIGNATURE ------->|                            |
+   |                                   |-- verify transfer -------->|
+   |                                   |   record payment as used   |
+   |<- 200 + PAYMENT-RESPONSE ---------|                            |
 ```
 
-`IOkrw` 프리컴파일은 x402 `asset`으로 쓰지 않습니다. 기본 소비 저장소는 재시작 후에도 유지되는 `SqliteConsumptionStore`(`storePath` → `$X402_CONSUMPTION_DB` → `~/.mobile-web3/x402-consumption.sqlite`, 첫 소비 시 생성, 키 삭제 없음)이며, `InMemoryConsumptionStore`는 스펙 비준수 테스트용입니다. 웹 데모의 `/api/x402/quote`는 기본적으로 트랜잭션을 모르는 `EMPTY_CHAIN_READER`를 써서 402만 제공하고 모든 증명을 거부합니다. 정산하려면 `publicClient` 또는 `facilitator`를 주입해야 합니다.
+The asset is the ERC-7528 native address, `0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE`. The client signs a binding (RFC 8785 JSON, EIP-191 signature) that ties the transaction to the payer, payee, amount, network and request hash. A third party therefore cannot claim someone else's transfer.
 
-미구현: `/supported` 엔드포인트, `commitment`/`instrument` 모드, ERC-20, 콜 트레이스 기반 내부 네이티브 전송, 미들웨어의 `http:1`/`mcp:1` 요청 해시 계산, `payment-identifier` 확장, 공유 `payTo`의 다른 결제 방식 배제, 여러 호스트 공유 저장소. 자세한 준수 현황은 README의 "스펙 준수 현황"을 참고하세요.
+`X402NativeFacilitator.settle` works in this order:
 
-## 9. MCP 서버 (`packages/mcp-server`)
+1. **Structure.** Scheme, method, flow, binding mode, payload shape and timeout match the server's own requirements.
+2. **Signature.** EIP-191, or ERC-1271 for contract wallets.
+3. **Transfer.** The transaction succeeded, sender and recipient match, the value is sufficient and the payment is recent enough.
+4. **Finality.** With too few confirmations it returns `settlement_pending` and records nothing. The client retries with the same payload and does not pay again.
+5. **Single use.** It records `network:transactionId:payTo:payer` atomically. A repeat returns `duplicate_settlement`.
 
-```
-MCP 호스트 ──stdio──▶ createMobileWeb3McpServer
-  tools: list_apps, get_balance, get_outbound_quote, get_inbound_quote,
-         request_outbound_conversion, request_inbound_conversion, reconcile_conversion
-  resource: mobile-web3://apps
-  견적 → consentPayload 반환 → (서버 밖) 소유자가 Ed25519로 서명 → approvalToken 제출
-  서버는 trustedApprovalPublicKeyPem(공개 키)만 보유 → 자기 승인 불가 → ConversionCoordinator
-```
+The default store is SQLite, so used payments survive a restart on one host. `InMemoryConsumptionStore` is for tests only.
 
-## 10. 폰 제어 허용목록과 잠금 감지
+**Not implemented:** the `/supported` endpoint, `commitment` and `instrument` binding modes, ERC-20 transfers, internal transfers made by contracts, computing request hashes in the middleware, the `payment-identifier` extension, excluding other payment methods that share a `payTo`, and a store shared across hosts. This is not a complete implementation of the specification; the [README](../README.md#spec-compliance-transaction-proof-evm) has the full list.
 
-- `AllowlistedDeviceDriver`는 모든 동작(`tap`, `inputText`, `scroll`, `launchApp`, 읽기)을 `assertAllowed`로 검사하고, 위반 시 `DENY_ALLOWLIST_VIOLATION`으로 거부합니다. 정책에 없는 앱·화면·요소는 거부하고, 좌표 탭(`allowCoordinateTap`)과 미등록 앱 읽기(`allowUnlistedReadOnly`)는 기본 비활성입니다. `STRICT_DENY_ALL_POLICY`는 모든 앱을 거부합니다.
-- `MobileMcpDriver`는 `lockStateProbe`(오류 시 잠금으로 간주)나 기본 probe(요소 목록을 읽을 수 없거나 비어 있거나 `LOCK_SCREEN_INDICATORS`가 보이면 잠금)로 `screenLocked`를 정합니다.
-- `PhoneAgentController`의 키워드 검사(`DENY_SCREEN_CONTROL_VALUE_TRANSFER`, `DENY_COVERT_OR_PROTECTION_BYPASS`, `DENY_SCREEN_LOCKED`)는 보조 방어층입니다.
+x402 payments do not go through the owner approval in section 1. The client pays from the wallet it is given, so set `maxAmountWei` and `allowedPayTo` when an agent uses it.
 
 ---
 
-## 11. 실행 계층 요약
+## 6. MCP server
 
-- **Anvil(로컬 EVM)**: `OkrwConversionPool` 배포, `settle`, 에스크로 입금·해제·환불, 코디네이터 E2E(`packages/demo/src/__tests__/coordinator-anvil-e2e.test.ts`), x402 네이티브 E2E(`packages/web3-settlement/src/__tests__/x402-anvil-e2e.test.ts`)를 실제로 실행합니다(`contracts/out` 아티팩트 필요).
-- **Maroo 테스트넷(읽기 전용)**: chainId `450815`, block `27073937`(2026-12-30 리셋 이전)에서 `eth_getBalance`, IAgent → ERC-8004 레지스트리 바이트코드를 확인했습니다. 키와 트랜잭션은 쓰지 않았고 배포도 하지 않았습니다.
-- **시뮬레이션**: 가상 앱, 인메모리 원장, Maroo 로컬 시뮬레이터, 모의 폰 드라이버, MCP 서버 로컬 런타임을 사용합니다.
+`packages/mcp-server` gives MCP hosts the agent side of section 1.
 
-## 12. 범위 밖 / 향후 과제
+| Tools | Effect |
+| :--- | :--- |
+| `list_apps`, `get_balance` | Read only |
+| `get_outbound_quote`, `get_inbound_quote` | Return a quote and the `consentPayload` to sign |
+| `request_outbound_conversion`, `request_inbound_conversion` | Convert, if given an owner's `approvalToken` |
+| `reconcile_conversion` | Resolve an unknown outcome |
 
-- 리셋된 Maroo 테스트넷에 실제 배포하고 새 체인 ID와 주소를 반영하는 작업
-- 실제 파트너 앱 SDK 연동, 영속 저장소와 분산 락
-- x402 여러 호스트 공유 소비 저장소·`/supported`·요청 해시 계산, 외부 소유자 측 서명자, mobile-mcp 실기기 검증
-- 로컬 퍼스트 동기화와 사설망 신원(v2 로드맵)
-- 국내 규제 검토(게임산업진흥법, 전자금융거래법, 가상자산이용자보호법 등)
+The server receives only the owner's public key, `trustedApprovalPublicKeyPem`. It rejects tokens from other issuers before the coordinator sees them. The owner signs elsewhere.
+
+The bundled `mobile-web3-mcp` command creates its owner key at startup and does not export it. Quotes work, but nobody can approve a conversion until the command accepts an external owner public key.
+
+---
+
+## 7. Agent-to-agent requests
+
+`packages/a2a` lets a personal agent send quote and conversion requests to another agent over A2A JSON-RPC, using `@a2a-js/sdk`. It accepts A2A 1.0 and 0.3 methods.
+
+Each request carries an Ed25519-signed envelope: in the message for new tasks, or in the `x-mobile-web3-envelope` header when reading or canceling one. For a conversion, the server checks:
+
+1. Envelope method and recipient
+2. Sender allowlist, if configured, and signature
+3. Timestamp and nonce, to block replays
+4. Per-request limit
+5. Owner approval: trusted issuer, signature and expiry, or a custom verifier
+6. Rolling spending limit for the sender
+
+Reading or canceling a task is limited to the agent that created it. An approval signed by the calling agent or by the server is refused as `self-approval-forbidden`. If no approval authority or verifier is configured, every conversion is refused.
+
+This layer does not check that the approval matches the quote or is unused. The conversion handler must pass the approval to `ConversionCoordinator`, which does.
+
+---
+
+## 8. Allowlisted phone control
+
+`packages/phone-control` is a fallback for reading and navigating apps without a structured interface. It is not a conversion path.
+
+> The demo and tests use a mock driver or injected clients. The `mobile-mcp` driver has not been tested on a real phone.
+
+- **Default deny.** Apps, elements and actions must be listed, and screens can be restricted. Raw coordinate taps are off by default. Violations fail with `DENY_ALLOWLIST_VIOLATION`.
+- **Locked means stop.** `MobileMcpDriver` treats the device as locked if the screen cannot be read, is empty or shows a lock-screen indicator.
+- **No value transfer.** Payment and conversion wording is refused with `DENY_SCREEN_CONTROL_VALUE_TRANSFER`. This keyword check can miss phrasing, so the allowlist remains the main boundary.
+- **Masking.** Fields marked sensitive are masked before the planner sees the screen.
+
+---
+
+## 9. Packages
+
+| Path | Role | Main dependencies |
+| :--- | :--- | :--- |
+| [`packages/app2app`](../packages/app2app/README.md) | Partner interface, coordinator, receipts, sample apps | None |
+| [`packages/policy-ifc`](../packages/policy-ifc/README.md) | Context filter, owner approvals, policy engine | None |
+| [`packages/web3-settlement`](../packages/web3-settlement/README.md) | OKRW settlement and x402 | `viem`, `@maroo-chain/viem`, `@x402/core` |
+| [`packages/mcp-server`](../packages/mcp-server/README.md) | MCP tools and stdio command | `@modelcontextprotocol/sdk`, `zod` |
+| [`packages/a2a`](../packages/a2a/README.md) | Agent-to-agent server and client | `@a2a-js/sdk` |
+| [`packages/phone-control`](../packages/phone-control/README.md) | Restricted screen fallback | `@mobilenext/mobile-mcp`, `@modelcontextprotocol/sdk` |
+| [`packages/shared`](../packages/shared/README.md) | Shared types and hashing | None |
+| [`packages/demo`](../packages/demo/README.md) | Command-line and web demos | Workspace packages |
+| `contracts/` | `OkrwConversionPool.sol` | Foundry for build and tests |
+
+---
+
+## 10. What has been tested
+
+| Environment | Coverage |
+| :--- | :--- |
+| Anvil (local EVM) | Pool settlement, escrow release and refund, coordinator conversions, and x402 from the 402 response to the paid response |
+| Maroo testnet | Read-only checks of balance and ERC-8004 registry code at chain ID `450815`, block `27073937`, before the reset scheduled for 2026-12-30. No keys, transactions or deployments |
+| In memory | Partner apps, ledgers, the MCP runtime and the mock phone |
+
+The Anvil tests are skipped if `anvil` or the compiled contract artifacts are missing.
+
+---
+
+## 11. Known limits
+
+- **Fictional apps only.** `ValueAppManifest.fictional` is fixed to `true`, so real partner apps cannot be registered.
+- **State is in memory.** Approvals, spending totals, idempotency records and pending conversions are lost on restart. Only the x402 store is durable, and only on one host. Production needs shared storage and distributed locking.
+- **The owner's key is not separated by default.** `ApprovalAuthority` holds both halves of its key pair. A deployment needs an evaluator that has only the public key.
+- **On-chain reconciliation is incomplete.** See [section 4](#4-okrw-settlement).
+- **Nothing is deployed to Maroo.** The new testnet chain ID and addresses must be configured and checked first.
+- **Regulatory review is required.** Korean rules on game-currency exchange, electronic financial transactions and virtual-asset user protection may apply.
