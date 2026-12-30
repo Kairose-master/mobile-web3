@@ -1,0 +1,51 @@
+{
+  "name": "@mobile-web3/protocol",
+  "version": "0.1.0",
+  "description": "Mobile-Web3 App2App Protocol v1: JSON Schemas, EIP-712 approvals, lifecycle rules, webhooks and delegation mandates",
+  "keywords": [
+    "mobile-web3",
+    "app2app",
+    "protocol",
+    "eip-712",
+    "json-schema",
+    "webhooks",
+    "ai-agents"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kairose-master/mobile-web3.git",
+    "directory": "packages/protocol"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@mobile-web3/shared": "workspace:*",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "viem": "^2.58.15"
+  }
+}

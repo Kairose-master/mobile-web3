@@ -3,6 +3,22 @@ import { keccak256, toHex, type Account, type Chain, type PublicClient, type Tra
 type Addr = `0x${string}`;
 type Hex = `0x${string}`;
 
+/** Solidity struct OwnerApprovalData. Field order matches the EIP-712 OwnerApproval type. */
+const OWNER_APPROVAL_COMPONENTS = [
+  { name: "conversionId", type: "bytes32" },
+  { name: "quoteHash", type: "bytes32" },
+  { name: "partnerIdHash", type: "bytes32" },
+  { name: "owner", type: "address" },
+  { name: "agent", type: "address" },
+  { name: "agentIdHash", type: "bytes32" },
+  { name: "direction", type: "uint8" },
+  { name: "amountIn", type: "uint256" },
+  { name: "amountOut", type: "uint256" },
+  { name: "recipient", type: "address" },
+  { name: "nonce", type: "uint256" },
+  { name: "deadline", type: "uint256" },
+] as const;
+
 /** ABI of contracts/src/OkrwConversionPool.sol (native OKRW pool + inbound escrow). */
 export const OKRW_CONVERSION_POOL_ABI = [
   { type: "constructor", stateMutability: "nonpayable", inputs: [{ name: "issuer_", type: "address" }, { name: "coordinator_", type: "address" }, { name: "maxPerTx_", type: "uint256" }] },
@@ -21,6 +37,13 @@ export const OKRW_CONVERSION_POOL_ABI = [
   { type: "function", name: "setPaused", stateMutability: "nonpayable", inputs: [{ name: "p", type: "bool" }], outputs: [] },
   { type: "function", name: "settle", stateMutability: "nonpayable", inputs: [{ name: "conversionId", type: "bytes32" }, { name: "recipient", type: "address" }, { name: "amount", type: "uint256" }], outputs: [] },
   { type: "function", name: "getOutboundStatus", stateMutability: "view", inputs: [{ name: "conversionId", type: "bytes32" }], outputs: [{ name: "isSettled", type: "bool" }, { name: "recipient", type: "address" }, { name: "amount", type: "uint256" }] },
+  { type: "function", name: "settleOutboundWithOwnerApproval", stateMutability: "nonpayable", inputs: [{ name: "approval", type: "tuple", components: OWNER_APPROVAL_COMPONENTS }, { name: "signature", type: "bytes" }], outputs: [] },
+  { type: "function", name: "verifyOwnerApproval", stateMutability: "view", inputs: [{ name: "approval", type: "tuple", components: OWNER_APPROVAL_COMPONENTS }, { name: "signature", type: "bytes" }], outputs: [{ type: "bool" }] },
+  { type: "function", name: "ownerApprovalDigest", stateMutability: "view", inputs: [{ name: "approval", type: "tuple", components: OWNER_APPROVAL_COMPONENTS }], outputs: [{ type: "bytes32" }] },
+  { type: "function", name: "hashOwnerApproval", stateMutability: "pure", inputs: [{ name: "approval", type: "tuple", components: OWNER_APPROVAL_COMPONENTS }], outputs: [{ type: "bytes32" }] },
+  { type: "function", name: "domainSeparatorForPartner", stateMutability: "view", inputs: [{ name: "partnerIdHash", type: "bytes32" }], outputs: [{ type: "bytes32" }] },
+  { type: "function", name: "revokeNonce", stateMutability: "nonpayable", inputs: [{ name: "nonce", type: "uint256" }], outputs: [] },
+  { type: "function", name: "usedOwnerNonces", stateMutability: "view", inputs: [{ name: "owner", type: "address" }, { name: "nonce", type: "uint256" }], outputs: [{ type: "bool" }] },
   { type: "function", name: "depositInbound", stateMutability: "payable", inputs: [{ name: "conversionId", type: "bytes32" }, { name: "payer", type: "address" }], outputs: [] },
   { type: "function", name: "releaseInbound", stateMutability: "nonpayable", inputs: [{ name: "conversionId", type: "bytes32" }], outputs: [] },
   { type: "function", name: "refundInbound", stateMutability: "nonpayable", inputs: [{ name: "conversionId", type: "bytes32" }], outputs: [] },
@@ -31,6 +54,8 @@ export const OKRW_CONVERSION_POOL_ABI = [
   { type: "event", name: "InboundDeposited", inputs: [{ name: "conversionId", type: "bytes32", indexed: true }, { name: "payer", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }] },
   { type: "event", name: "InboundReleased", inputs: [{ name: "conversionId", type: "bytes32", indexed: true }, { name: "payer", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }] },
   { type: "event", name: "InboundRefunded", inputs: [{ name: "conversionId", type: "bytes32", indexed: true }, { name: "payer", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }] },
+  { type: "event", name: "OwnerApprovalSettled", inputs: [{ name: "conversionId", type: "bytes32", indexed: true }, { name: "owner", type: "address", indexed: true }, { name: "partnerIdHash", type: "bytes32", indexed: true }, { name: "nonce", type: "uint256", indexed: false }, { name: "recipient", type: "address", indexed: false }, { name: "amountOut", type: "uint256", indexed: false }] },
+  { type: "event", name: "OwnerNonceRevoked", inputs: [{ name: "owner", type: "address", indexed: true }, { name: "nonce", type: "uint256", indexed: true }] },
   { type: "error", name: "NotIssuer", inputs: [] },
   { type: "error", name: "NotCoordinator", inputs: [] },
   { type: "error", name: "Paused", inputs: [] },
@@ -42,6 +67,13 @@ export const OKRW_CONVERSION_POOL_ABI = [
   { type: "error", name: "ExceedsPerTxCap", inputs: [{ name: "amount", type: "uint256" }, { name: "cap", type: "uint256" }] },
   { type: "error", name: "InsufficientLiquidity", inputs: [{ name: "available", type: "uint256" }, { name: "requested", type: "uint256" }] },
   { type: "error", name: "InvalidEscrowState", inputs: [{ name: "conversionId", type: "bytes32" }, { name: "state", type: "uint8" }] },
+  { type: "error", name: "ApprovalExpired", inputs: [{ name: "deadline", type: "uint256" }, { name: "currentTime", type: "uint256" }] },
+  { type: "error", name: "NonceAlreadyUsed", inputs: [{ name: "owner", type: "address" }, { name: "nonce", type: "uint256" }] },
+  { type: "error", name: "InvalidDirection", inputs: [{ name: "direction", type: "uint8" }] },
+  { type: "error", name: "InvalidSignature", inputs: [] },
+  { type: "error", name: "InvalidSignatureLength", inputs: [] },
+  { type: "error", name: "InvalidSignatureS", inputs: [] },
+  { type: "error", name: "InvalidSignatureV", inputs: [] },
 ] as const;
 
 export const ESCROW_STATES = ["none", "escrowed", "released", "refunded"] as const;

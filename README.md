@@ -32,6 +32,33 @@ For the web UI, run `pnpm build && pnpm demo:ui` and open <http://127.0.0.1:3402
 - **Users get a way out and a way in.** Points can become OKRW, a KRW stablecoin, and OKRW can become points.
 - **Issuers get inflow as well as redemptions.** Inbound conversions bring OKRW into the issuer's pool. Bonus points can only be spent in the app, so they cannot be cashed out.
 
+## App2App Protocol v1 Specification & Conformance
+
+The App2App Protocol (`mobile-web3-app2app/v1`) defines how a partner app, an agent and an owner exchange quotes, approvals, conversions and receipts, so that other teams can implement it without this SDK.
+
+| Resource | Contents |
+| :--- | :--- |
+| [Specification](./docs/spec/v1/SPEC.md) | Normative text, in English |
+| [Korean summary](./docs/spec/v1/SPEC.ko.md) | Overview in Korean |
+| [OpenAPI](./docs/spec/v1/openapi.yaml) and [JSON Schemas](./docs/spec/v1/schemas/) | Machine-readable HTTP API and message formats |
+| [Security](./docs/spec/v1/SECURITY.md) and [compliance](./docs/spec/v1/COMPLIANCE.md) | Security model and regulatory considerations |
+| [Reference partner server](./examples/partner-server/) | Example partner HTTP server |
+
+Check a partner server, or run the suite against itself:
+
+```bash
+pnpm conformance <url>
+pnpm conformance -- --self-test
+```
+
+**Current maturity: prototype, not production-ready**
+
+- **Local chains only.** Settlement runs on Anvil or the in-memory Maroo simulator. Maroo testnet use is limited to read-only checks.
+- **The existing packages predate v1.** They sign approvals with Ed25519, while v1 defines EIP-712 approvals. See the [package mapping](./docs/architecture.md#12-app2app-protocol-v1-mapping).
+- **x402 v2 is a demo.** The native payment flow is separate from owner approval and does not implement the full x402 specification.
+- **ERC-8004 is optional.** [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004) is a draft Ethereum standard, and the protocol does not depend on it.
+- **No external audit.** Neither the protocol nor the contracts have been externally audited. Do not use them on mainnet or with real funds. Passing the conformance suite is not a security audit.
+
 ## Owner-approved MCP server
 
 `mobile-web3-mcp` lets an MCP host check balances, get quotes and request conversions. You give it only the owner's **public** key. The owner signs each quote outside the server with `mobile-web3-owner-signer`:

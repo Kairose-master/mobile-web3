@@ -19,6 +19,7 @@ mobile-web3 is an open-source App2App SDK where AI agents can only request conve
 9. [Packages](#9-packages)
 10. [What has been tested](#10-what-has-been-tested)
 11. [Known limits](#11-known-limits)
+12. [App2App Protocol v1 mapping](#12-app2app-protocol-v1-mapping)
 
 ---
 
@@ -249,7 +250,7 @@ x402 payments do not go through the owner approval in section 1. The client pays
 
 The server receives only the owner's public key, `trustedApprovalPublicKeyPem`. It rejects tokens from other issuers before the coordinator sees them. The owner signs elsewhere.
 
-The bundled `mobile-web3-mcp` command creates its owner key at startup and does not export it. Quotes work, but nobody can approve a conversion until the command accepts an external owner public key.
+The bundled `mobile-web3-mcp` command takes that key through `--owner-public-key[-file]` or `MOBILE_WEB3_OWNER_PUBLIC_KEY[_FILE]` and refuses private keys. Without a key, quotes still work but every conversion is refused. The owner signs with the separate `mobile-web3-owner-signer` command.
 
 ---
 
@@ -321,3 +322,36 @@ The Anvil tests are skipped if `anvil` or the compiled contract artifacts are mi
 - **On-chain reconciliation is incomplete.** See [section 4](#4-okrw-settlement).
 - **Nothing is deployed to Maroo.** The new testnet chain ID and addresses must be configured and checked first.
 - **Regulatory review is required.** Korean rules on game-currency exchange, electronic financial transactions and virtual-asset user protection may apply.
+
+---
+
+## 12. App2App Protocol v1 mapping
+
+The protocol `mobile-web3-app2app/v1` has three parts:
+
+- [`docs/spec/v1/`](./spec/v1/SPEC.md) is the normative specification, with [OpenAPI](./spec/v1/openapi.yaml) and [JSON Schemas](./spec/v1/schemas/).
+- `@mobile-web3/protocol` is the shared code form of the v1 messages and rules.
+- `@mobile-web3/conformance` checks a partner HTTP server against the specification.
+
+The existing packages predate v1. This table shows where each concept lives today and what still differs.
+
+| Existing component | v1 counterpart | Difference today |
+| :--- | :--- | :--- |
+| `@mobile-web3/shared` | Message types and hashing in `protocol` | Internal SDK types, not the v1 wire format |
+| `@mobile-web3/app2app` | Quotes, conversion lifecycle, receipts, partner HTTP API | In-process `PartnerValueApp` calls, with its own statuses and error codes |
+| `@mobile-web3/mcp-server` | MCP binding | Ed25519 `approvalToken` instead of an EIP-712 `OwnerApproval` |
+| `@mobile-web3/a2a` | A2A binding | Ed25519 envelopes; the agent card references v1 as an optional extension |
+| `@mobile-web3/web3-settlement` | Settlement; optional x402 payments | x402 is separate from owner approval |
+| `OkrwConversionPool.sol` | On-chain settlement and escrow | Trusts its coordinator and does not verify EIP-712 approvals |
+
+The closest lifecycle states are:
+
+| Existing step | v1 state |
+| :--- | :--- |
+| Outbound `hold` → `settle` → `commit` | `HELD` → `SETTLING` → `SETTLED` |
+| Outbound `release` | `RELEASED` |
+| Inbound `depositInbound` → `credit` → `releaseInbound` | `ESCROWED` → `SETTLING` → `SETTLED` |
+| Inbound `refundInbound` | `REFUNDED` |
+| `pending_reconciliation` | Remains `SETTLING` until the outcome is known |
+
+The names overlap in one place: `releaseInbound` completes a conversion, while the v1 state `RELEASED` means a hold was returned. The coordinator has no equivalent yet for `REVERSAL_PENDING` or `REVERSED`.

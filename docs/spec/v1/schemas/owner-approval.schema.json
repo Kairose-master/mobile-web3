@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mobile-web3.dev/spec/v1/schemas/owner-approval.schema.json",
+  "title": "OwnerApproval",
+  "description": "Owner signature authorizing one conversion.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "protocolVersion",
+    "scheme",
+    "domain",
+    "message",
+    "signature"
+  ],
+  "properties": {
+    "protocolVersion": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Version of protocol mobile-web3-app2app/v1."
+    },
+    "scheme": {
+      "type": "string",
+      "enum": [
+        "eip712",
+        "ed25519"
+      ]
+    },
+    "domain": {
+      "$ref": "#/$defs/eip712Domain"
+    },
+    "message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conversionId",
+        "quoteHash",
+        "partnerIdHash",
+        "owner",
+        "agent",
+        "agentIdHash",
+        "direction",
+        "amountIn",
+        "amountOut",
+        "recipient",
+        "nonce",
+        "deadline"
+      ],
+      "properties": {
+        "conversionId": {
+          "$ref": "#/$defs/bytes32"
+        },
+        "quoteHash": {
+          "$ref": "#/$defs/bytes32"
+        },
+        "partnerIdHash": {
+          "$ref": "#/$defs/bytes32"
+        },
+        "owner": {
+          "$ref": "#/$defs/address"
+        },
+        "agent": {
+          "$ref": "#/$defs/address"
+        },
+        "agentIdHash": {
+          "$ref": "#/$defs/bytes32"
+        },
+        "direction": {
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ],
+          "description": "0 = outbound (app points to OKRW); 1 = inbound (OKRW to app points)."
+        },
+        "amountIn": {
+          "$ref": "#/$defs/uintString"
+        },
+        "amountOut": {
+          "$ref": "#/$defs/uintString"
+        },
+        "recipient": {
+          "$ref": "#/$defs/address"
+        },
+        "nonce": {
+          "$ref": "#/$defs/uintString"
+        },
+        "deadline": {
+          "$ref": "#/$defs/unixSeconds",
+          "description": "Last valid time, in Unix seconds; encoded as uint256 when signing."
+        }
+      }
+    },
+    "signature": {
+      "type": "string",
+      "description": "65 bytes for eip712, 64 bytes for ed25519."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "scheme": {
+            "const": "eip712"
+          }
+        },
+        "required": [
+          "scheme"
+        ]
+      },
+      "then": {
+        "properties": {
+          "signature": {
+            "$ref": "#/$defs/signature65"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "scheme": {
+            "const": "ed25519"
+          }
+        },
+        "required": [
+          "scheme"
+        ]
+      },
+      "then": {
+        "properties": {
+          "signature": {
+            "$ref": "#/$defs/signature64"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "uintString": {
+      "type": "string",
+      "pattern": "^[0-9]+$",
+      "maxLength": 78,
+      "description": "Unsigned integer (up to uint256) as a base-10 string."
+    },
+    "address": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{40}$",
+      "description": "EVM address."
+    },
+    "bytes32": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{64}$",
+      "description": "32-byte value as 0x-prefixed hex."
+    },
+    "signature65": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{130}$",
+      "description": "65-byte secp256k1 signature (r || s || v) as 0x-prefixed hex."
+    },
+    "signature64": {
+      "type": "string",
+      "pattern": "^0x[0-9a-fA-F]{128}$",
+      "description": "64-byte Ed25519 signature as 0x-prefixed hex."
+    },
+    "unixSeconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Unix timestamp in seconds (not milliseconds)."
+    },
+    "chainId": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "EVM chain ID."
+    },
+    "eip712Domain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "chainId",
+        "verifyingContract",
+        "salt"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "const": "MobileWeb3App2App"
+        },
+        "version": {
+          "type": "string",
+          "const": "1"
+        },
+        "chainId": {
+          "$ref": "#/$defs/chainId"
+        },
+        "verifyingContract": {
+          "$ref": "#/$defs/address"
+        },
+        "salt": {
+          "$ref": "#/$defs/bytes32",
+          "description": "keccak256(utf8(partnerId)); separates signing domains per partner."
+        }
+      },
+      "description": "EIP-712 domain (https://eips.ethereum.org/EIPS/eip-712)."
+    }
+  }
+}

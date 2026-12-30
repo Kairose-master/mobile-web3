@@ -28,6 +28,14 @@ Tools: `list_apps`, `get_balance`, `get_outbound_quote`, `get_inbound_quote`, `r
 
 See [`docs/mcp-setup.md`](../../docs/mcp-setup.md) for copy-pasteable configs for Claude Desktop, Claude Code, Cursor, and generic MCP hosts.
 
+## App2App Protocol v1
+
+The server's `description` and `websiteUrl`, returned in `serverInfo` when a host connects, reference App2App `protocolVersion` `1.0` and its specification. This is separate from the MCP protocol version that the host negotiates. See the MCP binding section of the [v1 specification](../../docs/spec/v1/SPEC.md).
+
+**Public-key-only invariant:** the server MUST hold only the owner's public key. It must never receive, store or generate a usable owner signing key, and it cannot approve its own requests. Signing always happens outside the server.
+
+The current tools take an Ed25519 `approvalToken`, not the EIP-712 `OwnerApproval` defined in v1, and return their existing error codes rather than `MW3_*` codes. The metadata is a reference to the specification, not a claim of conformance.
+
 ## Limits
 
 - Without an external owner public key, `mobile-web3-mcp` logs a warning to stderr and keeps conversions locked (listing apps, balances, and quotes still work).

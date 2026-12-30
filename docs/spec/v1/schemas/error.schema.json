@@ -1,0 +1,394 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mobile-web3.dev/spec/v1/schemas/error.schema.json",
+  "title": "Error",
+  "description": "RFC 9457 Problem Details (https://www.rfc-editor.org/info/rfc9457/) with protocol fields. Each code has a fixed status and retryable value.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "title",
+    "status",
+    "detail",
+    "code",
+    "retryable"
+  ],
+  "properties": {
+    "type": {
+      "type": "string",
+      "format": "uri"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "type": "integer",
+      "minimum": 400,
+      "maximum": 599
+    },
+    "detail": {
+      "type": "string"
+    },
+    "instance": {
+      "type": "string",
+      "format": "uri-reference"
+    },
+    "code": {
+      "type": "string",
+      "enum": [
+        "MW3_INVALID_SCHEMA",
+        "MW3_INVALID_SIGNATURE",
+        "MW3_DOMAIN_MISMATCH",
+        "MW3_UNAUTHORIZED_PARTNER",
+        "MW3_OWNER_APPROVAL_REQUIRED",
+        "MW3_MANDATE_REVOKED",
+        "MW3_LIMIT_EXCEEDED",
+        "MW3_INSUFFICIENT_BALANCE",
+        "MW3_INSUFFICIENT_LIQUIDITY",
+        "MW3_QUOTE_EXPIRED",
+        "MW3_APPROVAL_EXPIRED",
+        "MW3_NONCE_REPLAY",
+        "MW3_IDEMPOTENCY_CONFLICT",
+        "MW3_INVALID_STATE_TRANSITION",
+        "MW3_NOT_FOUND",
+        "MW3_RATE_LIMITED",
+        "MW3_SETTLEMENT_FAILED",
+        "MW3_PAYMENT_REQUIRED"
+      ]
+    },
+    "retryable": {
+      "type": "boolean"
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_INVALID_SCHEMA"
+        },
+        "status": {
+          "const": 400
+        },
+        "retryable": {
+          "const": false
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_INVALID_SIGNATURE"
+        },
+        "status": {
+          "const": 401
+        },
+        "retryable": {
+          "const": false
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_DOMAIN_MISMATCH"
+        },
+        "status": {
+          "const": 401
+        },
+        "retryable": {
+          "const": false
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_UNAUTHORIZED_PARTNER"
+        },
+        "status": {
+          "const": 403
+        },
+        "retryable": {
+          "const": false
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_OWNER_APPROVAL_REQUIRED"
+        },
+        "status": {
+          "const": 403
+        },
+        "retryable": {
+          "const": false
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_MANDATE_REVOKED"
+        },
+        "status": {
+          "const": 403
+        },
+        "retryable": {
+          "const": false
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_LIMIT_EXCEEDED"
+        },
+        "status": {
+          "const": 422
+        },
+        "retryable": {
+          "const": false
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_INSUFFICIENT_BALANCE"
+        },
+        "status": {
+          "const": 422
+        },
+        "retryable": {
+          "const": false
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_INSUFFICIENT_LIQUIDITY"
+        },
+        "status": {
+          "const": 503
+        },
+        "retryable": {
+          "const": true
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_QUOTE_EXPIRED"
+        },
+        "status": {
+          "const": 410
+        },
+        "retryable": {
+          "const": false
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_APPROVAL_EXPIRED"
+        },
+        "status": {
+          "const": 410
+        },
+        "retryable": {
+          "const": false
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_NONCE_REPLAY"
+        },
+        "status": {
+          "const": 409
+        },
+        "retryable": {
+          "const": false
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_IDEMPOTENCY_CONFLICT"
+        },
+        "status": {
+          "const": 409
+        },
+        "retryable": {
+          "const": false
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_INVALID_STATE_TRANSITION"
+        },
+        "status": {
+          "const": 409
+        },
+        "retryable": {
+          "const": false
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_NOT_FOUND"
+        },
+        "status": {
+          "const": 404
+        },
+        "retryable": {
+          "const": false
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_RATE_LIMITED"
+        },
+        "status": {
+          "const": 429
+        },
+        "retryable": {
+          "const": true
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_SETTLEMENT_FAILED"
+        },
+        "status": {
+          "const": 502
+        },
+        "retryable": {
+          "const": true
+        }
+      }
+    },
+    {
+      "required": [
+        "code",
+        "status",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "const": "MW3_PAYMENT_REQUIRED"
+        },
+        "status": {
+          "const": 402
+        },
+        "retryable": {
+          "const": true
+        }
+      }
+    }
+  ]
+}

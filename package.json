@@ -11,7 +11,9 @@
     "demo:ui": "pnpm --filter @mobile-web3/demo demo:ui",
     "typecheck": "pnpm -r build",
     "demo:sim": "pnpm build && pnpm --filter @mobile-web3/demo demo",
-    "demo:x402-anvil": "pnpm --filter @mobile-web3/demo demo:x402-anvil"
+    "demo:x402-anvil": "pnpm --filter @mobile-web3/demo demo:x402-anvil",
+    "conformance": "pnpm --filter @mobile-web3/conformance conformance",
+    "partner-server": "tsx examples/partner-server/cli.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

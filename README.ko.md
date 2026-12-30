@@ -32,6 +32,33 @@ pnpm demo:sim
 - **사용자는 양방향으로 전환할 수 있습니다.** 포인트를 원화 스테이블코인 OKRW로 바꾸고, OKRW를 포인트로 바꿀 수 있습니다.
 - **발행사에는 유출뿐 아니라 유입도 생깁니다.** OKRW를 포인트로 전환하면 발행사 풀에 OKRW가 들어옵니다. 보너스 포인트는 앱 안에서만 쓸 수 있어 현금화되지 않습니다.
 
+## App2App Protocol v1 명세와 적합성 검사
+
+App2App Protocol(`mobile-web3-app2app/v1`)은 파트너 앱, 에이전트, 소유자가 견적·승인·전환·영수증을 주고받는 방식을 정의합니다. 이 SDK를 쓰지 않는 팀도 명세에 따라 구현할 수 있습니다.
+
+| 자료 | 내용 |
+| :--- | :--- |
+| [명세](./docs/spec/v1/SPEC.md) | 규범 문서(영어) |
+| [한국어 요약](./docs/spec/v1/SPEC.ko.md) | 한국어 개요 |
+| [OpenAPI](./docs/spec/v1/openapi.yaml), [JSON Schema](./docs/spec/v1/schemas/) | 기계가 읽을 수 있는 HTTP API와 메시지 형식 |
+| [보안](./docs/spec/v1/SECURITY.md), [규제 준수](./docs/spec/v1/COMPLIANCE.md) | 보안 모델과 규제 검토 사항 |
+| [참조 파트너 서버](./examples/partner-server/) | 파트너 HTTP 서버 예제 |
+
+파트너 서버를 검사하거나 검사 도구를 자체 점검하려면 다음을 실행하세요.
+
+```bash
+pnpm conformance <url>
+pnpm conformance -- --self-test
+```
+
+**현재 성숙도: 프로토타입이며 상용 환경에 쓸 수 없습니다**
+
+- **로컬 체인에서만 정산합니다.** Anvil 또는 메모리 기반 Maroo 로컬 시뮬레이터에서 실행됩니다. Maroo 테스트넷에서는 읽기 전용 확인만 합니다.
+- **기존 패키지는 v1 이전에 만들어졌습니다.** 기존 패키지는 Ed25519로 승인에 서명하지만 v1은 EIP-712 승인을 정의합니다. [패키지 대응 관계](./docs/architecture.ko.md#13-app2app-protocol-v1-대응-관계)를 참고하세요.
+- **x402 v2는 데모입니다.** 네이티브 결제 흐름은 소유자 승인과 별개이며 x402 명세 전체를 구현하지 않습니다.
+- **ERC-8004는 선택 사항입니다.** [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004)는 이더리움 표준 초안(draft)이며, 이 프로토콜은 여기에 의존하지 않습니다.
+- **외부 감사를 받지 않았습니다.** 프로토콜과 컨트랙트 모두 외부 감사를 받지 않았으므로 메인넷이나 실제 자금에 사용하지 마세요. 적합성 검사 통과가 보안 감사를 대신하지는 않습니다.
+
 ## 소유자 승인 MCP 서버
 
 `mobile-web3-mcp`를 사용하면 MCP 호스트에서 잔액 조회, 견적, 전환 요청을 할 수 있습니다. 서버에는 소유자의 **공개 키**만 전달합니다. 소유자는 서버 밖에서 `mobile-web3-owner-signer`로 견적마다 서명합니다.
