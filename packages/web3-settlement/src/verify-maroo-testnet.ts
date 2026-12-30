@@ -4,17 +4,20 @@
  * chainId is discovered from RPC when MAROO_CHAIN_ID is unset (testnet resets change it).
  */
 import { createPublicClient, http } from "viem";
-import { createLocalSimMarooConfig, type MarooSettlementConfig } from "./config.js";
+import { createLocalSimMarooConfig, IAGENT_PRECOMPILE_DEFAULT, IOKRW_PRECOMPILE_DEFAULT, type MarooSettlementConfig } from "./config.js";
 import { MarooViemAdapter } from "./maroo-viem-adapter.js";
+import { MAROO_TESTNET } from "./networks.js";
 
 export async function verifyMarooTestnet(env: Record<string, string | undefined> = process.env) {
-  const rpcUrl = env.MAROO_RPC_URL?.trim() || "https://rpc-testnet.maroo.io";
+  const rpcUrl = env.MAROO_RPC_URL?.trim() || MAROO_TESTNET.rpcUrl;
   const chainId = env.MAROO_CHAIN_ID ? Number(env.MAROO_CHAIN_ID) : await createPublicClient({ transport: http(rpcUrl) }).getChainId();
   const pick = (k: string) => (env[k]?.trim() ? (env[k]!.trim() as `0x${string}`) : undefined);
   const base = createLocalSimMarooConfig();
   const cfg: MarooSettlementConfig = {
     ...base, networkName: "maroo-testnet", chainId, rpcUrl,
-    okrwAddress: pick("MAROO_OKRW_ADDRESS") ?? "0x1000000000000000000000000000000000000001",
+    okrwAddress: pick("MAROO_OKRW_ADDRESS") ?? IOKRW_PRECOMPILE_DEFAULT,
+    pclAddress: pick("MAROO_PCL_ADDRESS") ?? MAROO_TESTNET.precompiles.pcl,
+    agentPrecompileAddress: pick("MAROO_AGENT_PRECOMPILE_ADDRESS") ?? IAGENT_PRECOMPILE_DEFAULT,
     identityRegistryAddress: pick("MAROO_IDENTITY_REGISTRY_ADDRESS") ?? base.identityRegistryAddress,
     reputationRegistryAddress: pick("MAROO_REPUTATION_REGISTRY_ADDRESS") ?? base.reputationRegistryAddress,
     nativeSymbol: env.MAROO_NATIVE_SYMBOL?.trim() || "tOKRW",

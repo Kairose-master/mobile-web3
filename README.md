@@ -59,7 +59,7 @@ pnpm conformance -- --self-test
 
 **Current maturity: prototype, not production-ready**
 
-- **Local chains only.** Settlement runs on Anvil or the in-memory Maroo simulator. Maroo testnet use is limited to read-only checks.
+- **Settlement has run only locally.** It runs on Anvil or the in-memory Maroo simulator. A Maroo testnet deployment is pending and is being recorded in the [deployment record](./docs/deployments/maroo-testnet.md).
 - **The existing packages predate v1.** They sign approvals with Ed25519, while v1 defines EIP-712 approvals. See the [package mapping](./docs/architecture.md#12-app2app-protocol-v1-mapping).
 - **x402 v2 is a demo.** The native payment flow is separate from owner approval and does not implement the full x402 specification.
 - **ERC-8004 is optional.** [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004) is a draft Ethereum standard, and the protocol does not depend on it.
@@ -141,7 +141,7 @@ Read the architecture guide in [English](./docs/architecture.md) or [Korean](./d
 | :--- | :--- |
 | **Local simulation** | Partner apps, balances, the bundled MCP server and the command-line demo. All in memory |
 | **Local Anvil** | On-chain pool settlement, escrow, the x402 end-to-end flow and the [iOS demo](./examples/ios/). Uses Anvil's public dev keys, plus a demo owner key generated in the iOS wallet |
-| **Maroo testnet** | **Read-only** checks of a native balance and the ERC-8004 registries. No private keys, no transactions, no deployed contracts |
+| **Maroo testnet** | **Read-only** checks of a native balance and the ERC-8004 registries, run before the 2026-12-30 reset. Contract deployment and the end-to-end run are [pending](./docs/deployments/maroo-testnet.md) |
 | **Phone control** | Mock driver in the demo, injected clients in driver tests. **Untested on real devices** |
 
 ### Honest limitations
@@ -149,7 +149,7 @@ Read the architecture guide in [English](./docs/architecture.md) or [Korean](./d
 - **Independent project.** This Apache-2.0 prototype is **not affiliated with, endorsed by, or sponsored by Maroo (Hashed Open Finance)**.
 - **Fictional partners.** Hanbyeol Card and Starlight Quest are **fictional** (`fictional: true`). Real use needs issuer and partner contracts, liquidity arrangements and partner SDKs.
 - **State is lost on restart.** Balances, quotes, approvals and coordinator state live in memory. Only the x402 store is durable, and only on one host. Production needs persistent shared storage and distributed locks.
-- **Testnet results are dated.** The last recorded check was at chain ID `450815`, block `27073937`, before the reset scheduled for 2026-12-30. After the reset, set the new chain ID and addresses and run it again.
+- **Testnet only, and still pending.** After the 2026-12-30 reset, the Maroo testnet chain ID is `4100101`. Earlier read-only results came from the old chain and no longer apply. A testnet deployment is being recorded in [`docs/deployments/maroo-testnet.md`](./docs/deployments/maroo-testnet.md); its contract address and transactions stay marked as pending until they exist.
 - **Regulatory review is required.** Korean rules on game-currency exchange, prepaid electronic payments and virtual-asset user protection may apply, among others.
 
 ## Development
@@ -168,6 +168,12 @@ npx tsx packages/web3-settlement/src/verify-maroo-testnet.ts
 ```
 
 The Anvil tests are skipped if `anvil` or the compiled contracts are missing.
+
+### Maroo testnet scripts
+
+The testnet deployment, the end-to-end run and the partner server are in `scripts/maroo-testnet/` (`pnpm maroo:deploy`, `pnpm maroo:e2e`, `pnpm maroo:partner`). Unlike the read-only check, deployment and settlement need funded testnet keys. The scripts load keys from `~/.mobile-web3/maroo-testnet.env`, outside the repository. Never commit keys, and use ones created only for this testnet.
+
+See the [deployment record](./docs/deployments/maroo-testnet.md) for network details, the faucet and current status.
 
 <details>
 <summary>Maroo environment variables</summary>

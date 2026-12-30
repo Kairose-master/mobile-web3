@@ -1,8 +1,9 @@
 import type { MarooNetworkConfig } from "@mobile-web3/shared";
+import { MAROO_TESTNET } from "./networks.js";
 
 export const TESTNET_RESET_NOTICE =
-  "Maroo testnet resets 2026-12-30 14:00-16:00 KST with a NEW chain ID and NEW precompile/contract addresses. " +
-  "Never hardcode them: set MAROO_CHAIN_ID, MAROO_RPC_URL, MAROO_OKRW_ADDRESS, MAROO_PCL_ADDRESS, " +
+  "Maroo testnet was reset on 2026-12-30 14:00-16:00 KST. The chain ID is now 4100101 and the precompile/contract addresses changed; " +
+  "earlier values no longer work. MAROO_TESTNET holds the current values. Another reset can change them again: set MAROO_CHAIN_ID, MAROO_RPC_URL, MAROO_OKRW_ADDRESS, MAROO_PCL_ADDRESS, " +
   "MAROO_IDENTITY_REGISTRY_ADDRESS, MAROO_REPUTATION_REGISTRY_ADDRESS, MAROO_CONVERSION_POOL_ADDRESS (optional MAROO_AGENT_PRECOMPILE_ADDRESS, MAROO_NATIVE_SYMBOL) from current official docs. " +
   "This is an independent open-source testnet prototype, not affiliated with or endorsed by Maroo.";
 
@@ -10,14 +11,14 @@ export const TESTNET_RESET_NOTICE =
 export const OKRW_DECIMALS = 18;
 export const ONE_OKRW_WEI = 10n ** 18n;
 /** Well-known IOkrw precompile on Maroo (getParams()/authorized mint() only). Reference only; always load from env. */
-export const IOKRW_PRECOMPILE_DEFAULT = "0x1000000000000000000000000000000000000001" as const;
+export const IOKRW_PRECOMPILE_DEFAULT = MAROO_TESTNET.precompiles.okrw;
 /** Well-known IAgent precompile (getParams() -> ERC-8004 registry addresses). Reference only; always load from env. */
-export const IAGENT_PRECOMPILE_DEFAULT = "0x100000000000000000000000000000000000000A" as const;
+export const IAGENT_PRECOMPILE_DEFAULT = MAROO_TESTNET.precompiles.agent;
 
 /**
  * Runtime Maroo settlement config. Every address / chainId / rpcUrl comes from env or caller input.
  *
- * NOTE: `okrwAddress` is the IOkrw PRECOMPILE (e.g. 0x1000...0001), NOT an ERC-20 token contract.
+ * NOTE: `okrwAddress` is the IOkrw PRECOMPILE (0x0410...1000 on Maroo testnet), NOT an ERC-20 token contract.
  * OKRW balances/transfers use native value (eth_getBalance / msg.value), never balanceOf/transfer.
  */
 export interface MarooSettlementConfig extends MarooNetworkConfig {

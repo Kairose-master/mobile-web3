@@ -164,8 +164,8 @@ On Maroo, OKRW is the gas coin, not an ERC-20 token. 1 OKRW is 10^18 wei.
 
 - On-chain code uses `msg.value`, `address(this).balance` and `call{value:}`.
 - Off-chain code uses `eth_getBalance`.
-- The `IOkrw` precompile provides `getParams()` and a privileged `mint()`. It is not used for balances or transfers.
-- The `IAgent` precompile provides the ERC-8004 registry addresses.
+- The `IOkrw` precompile (`0x0410000000000000000000000000000000001000` on Maroo testnet) provides `getParams()` and a privileged `mint()`. It is not used for balances or transfers.
+- The `IAgent` precompile (`0x0410000000000000000000000000000000004000` on Maroo testnet) provides the ERC-8004 registry addresses.
 
 Chain ID, RPC URL and addresses come from `MAROO_*` environment variables, because testnet resets can change them.
 
@@ -307,7 +307,7 @@ This layer does not check that the approval matches the quote or is unused. The 
 | Environment | Coverage |
 | :--- | :--- |
 | Anvil (local EVM) | Pool settlement, escrow release and refund, coordinator conversions, and x402 from the 402 response to the paid response |
-| Maroo testnet | Read-only checks of balance and ERC-8004 registry code at chain ID `450815`, block `27073937`, before the reset scheduled for 2026-12-30. No keys, transactions or deployments |
+| Maroo testnet | Read-only checks of balance and ERC-8004 registry code, run before the 2026-12-30 reset. The chain ID is now `4100101`. Deployment and settlement are [pending](./deployments/maroo-testnet.md) |
 | In memory | Partner apps, ledgers, the MCP runtime and the mock phone |
 
 The Anvil tests are skipped if `anvil` or the compiled contract artifacts are missing.
@@ -320,7 +320,7 @@ The Anvil tests are skipped if `anvil` or the compiled contract artifacts are mi
 - **State is in memory.** Approvals, spending totals, idempotency records and pending conversions are lost on restart. Only the x402 store is durable, and only on one host. Production needs shared storage and distributed locking.
 - **The owner's key is not separated by default.** `ApprovalAuthority` holds both halves of its key pair. A deployment needs an evaluator that has only the public key.
 - **On-chain reconciliation is incomplete.** See [section 4](#4-okrw-settlement).
-- **Nothing is deployed to Maroo.** The new testnet chain ID and addresses must be configured and checked first.
+- **Nothing is deployed to Maroo yet.** The testnet deployment is pending; see the [deployment record](./deployments/maroo-testnet.md).
 - **Regulatory review is required.** Korean rules on game-currency exchange, electronic financial transactions and virtual-asset user protection may apply.
 
 ---

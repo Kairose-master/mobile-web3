@@ -37,8 +37,8 @@
 Maroo OKRW = 네이티브 가스 코인 (ERC-20 아님), 1 OKRW = 10^18 wei
   온체인 : msg.value / address(this).balance / call{value:}
   오프체인: eth_getBalance (MarooViemAdapter.getNativeBalance)
-  IOkrw 프리컴파일 0x1000...0001 : getParams() / 권한 있는 mint() 전용 (잔액·전송 경로 아님)
-  IAgent 프리컴파일 0x1000...000A : getParams() -> ERC-8004 레지스트리 주소
+  IOkrw 프리컴파일 0x0410000000000000000000000000000000001000 : getParams() / 권한 있는 mint() 전용 (잔액·전송 경로 아님)
+  IAgent 프리컴파일 0x0410000000000000000000000000000000004000 : getParams() -> ERC-8004 레지스트리 주소
 ```
 
 모든 주소와 체인 ID는 `MAROO_*` 환경변수로 덮어쓸 수 있습니다. `verify-maroo-testnet.ts`는 `MAROO_CHAIN_ID`가 없으면 RPC에서 체인 ID를 조회합니다.
@@ -191,12 +191,12 @@ MCP 호스트 ──stdio──▶ createMobileWeb3McpServer
 ## 11. 실행 계층 요약
 
 - **Anvil(로컬 EVM)**: `OkrwConversionPool` 배포, `settle`, 에스크로 입금·해제·환불, 코디네이터 E2E(`packages/demo/src/__tests__/coordinator-anvil-e2e.test.ts`), x402 네이티브 E2E(`packages/web3-settlement/src/__tests__/x402-anvil-e2e.test.ts`)를 실제로 실행합니다(`contracts/out` 아티팩트 필요).
-- **Maroo 테스트넷(읽기 전용)**: chainId `450815`, block `27073937`(2026-12-30 리셋 이전)에서 `eth_getBalance`, IAgent → ERC-8004 레지스트리 바이트코드를 확인했습니다. 키와 트랜잭션은 쓰지 않았고 배포도 하지 않았습니다.
+- **Maroo 테스트넷(읽기 전용)**: 2026-12-30 리셋 전에 `eth_getBalance`, IAgent → ERC-8004 레지스트리 바이트코드를 확인했습니다. 현재 체인 ID는 `4100101`입니다. 배포와 정산은 아직 [대기 중](./deployments/maroo-testnet.md)입니다.
 - **시뮬레이션**: 가상 앱, 인메모리 원장, Maroo 로컬 시뮬레이터, 모의 폰 드라이버, MCP 서버 로컬 런타임을 사용합니다.
 
 ## 12. 범위 밖 / 향후 과제
 
-- 리셋된 Maroo 테스트넷에 실제 배포하고 새 체인 ID와 주소를 반영하는 작업
+- 리셋된 Maroo 테스트넷에 실제 배포하고 결과를 [배포 기록](./deployments/maroo-testnet.md)에 반영하는 작업
 - 실제 파트너 앱 SDK 연동, 영속 저장소와 분산 락
 - x402 여러 호스트 공유 소비 저장소·`/supported`·요청 해시 계산, mobile-mcp 실기기 검증
 - 로컬 퍼스트 동기화와 사설망 신원(v2 로드맵)

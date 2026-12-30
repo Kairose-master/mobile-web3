@@ -1,4 +1,4 @@
-import { createPublicClient, createWalletClient, defineChain, http, type Account, type Chain } from "viem";
+import { createPublicClient, createWalletClient, defineChain, http, parseAbi, type Account, type Chain } from "viem";
 import { marooPublicActions, marooWalletActions, policy, resolveIdentityRegistry, resolveReputationRegistry } from "@maroo-chain/viem";
 import type { PclSpendingPolicy } from "@mobile-web3/shared";
 import { OKRW_DECIMALS, validateMarooConfig, type MarooSettlementConfig } from "./config.js";
@@ -37,6 +37,7 @@ export interface TestnetReadOnlyReport {
   reputationRegistry: RegistryCheck;
 }
 
+const IAGENT_ABI = parseAbi(["function getParams() view returns ((address identityRegistry, address reputationRegistry))"]);
 const DEAD: Addr = "0x000000000000000000000000000000000000dEaD";
 
 export class MarooViemAdapter {
@@ -94,9 +95,16 @@ export class MarooViemAdapter {
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const client = pc as any;
+    // @maroo-chain/viem 0.9 calls the IAgent address from before the 2026-12-30 reset, so a configured address is read directly.
+    const agent = this.config.agentPrecompileAddress;
+    const readRegistry = async (key: "identityRegistry" | "reputationRegistry"): Promise<Addr> => {
+      const address = (await pc.readContract({ address: agent!, abi: IAGENT_ABI, functionName: "getParams" }))[key];
+      if (BigInt(address) === 0n) throw new Error(`IAgent reports no ${key}`);
+      return address;
+    };
     const [identityRegistry, reputationRegistry] = await Promise.all([
-      check(() => resolveIdentityRegistry(client), this.config.identityRegistryAddress),
-      check(() => resolveReputationRegistry(client), this.config.reputationRegistryAddress),
+      check(() => (agent ? readRegistry("identityRegistry") : resolveIdentityRegistry(client)), this.config.identityRegistryAddress),
+      check(() => (agent ? readRegistry("reputationRegistry") : resolveReputationRegistry(client)), this.config.reputationRegistryAddress),
     ]);
     return {
       rpcUrl: this.config.rpcUrl, configuredChainId: this.config.chainId, chainId, chainIdMatches: chainId === this.config.chainId,
