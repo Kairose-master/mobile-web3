@@ -3,6 +3,7 @@ import type { ConversionCoordinator, PartnerValueApp } from "@mobile-web3/app2ap
 import type { OneTimeApprovalToken } from "@mobile-web3/shared";
 import { createPublicKey } from "node:crypto";
 import { z } from "zod";
+import { parseOwnerPublicKey } from "./owner-keys.js";
 
 export interface MobileWeb3McpServerDeps {
   coordinator: ConversionCoordinator;
@@ -56,7 +57,7 @@ export function describeApp(a: PartnerValueApp) {
 export function createMobileWeb3McpServer(deps: MobileWeb3McpServerDeps): McpServer {
   const { coordinator } = deps;
   const now = deps.now ?? (() => Date.now());
-  const trusted = deps.trustedApprovalPublicKeyPem ? pem(deps.trustedApprovalPublicKeyPem) : undefined;
+  const trusted = deps.trustedApprovalPublicKeyPem === undefined ? undefined : parseOwnerPublicKey(deps.trustedApprovalPublicKeyPem);
   const server = new McpServer({ name: deps.name ?? "mobile-web3", version: deps.version ?? "0.1.0" });
   const app = (id: string) => coordinator.getApp(id);
 
@@ -83,7 +84,7 @@ export function createMobileWeb3McpServer(deps: MobileWeb3McpServerDeps): McpSer
       return ok({ appId, userId, assetSymbol: b.assetSymbol, available: b.available, bonus: b.bonus, held: b.held });
     });
 
-  server.registerTool("get_outbound_quote", { description: "Quote in-app asset -> OKRW. Returns the canonical consentPayload the owner must sign externally.", inputSchema: { userId: z.string().min(1), appId: z.string().min(1), amountIn: UINT, recipient: ADDR } },
+  server.registerTool("get_outbound_quote", { description: "Quote in-app asset -> OKRW. Returns the canonical consentPayload the owner must sign externally: show the owner this full JSON result so they can run `mobile-web3-owner-signer sign`, then submit the signed JSON as approvalToken.", inputSchema: { userId: z.string().min(1), appId: z.string().min(1), amountIn: UINT, recipient: ADDR } },
     async ({ userId, appId, amountIn, recipient }) => {
       const a = app(appId); if (!a) return err("APP_NOT_REGISTERED", appId);
       try {
@@ -92,7 +93,7 @@ export function createMobileWeb3McpServer(deps: MobileWeb3McpServerDeps): McpSer
       } catch (e) { return err("QUOTE_FAILED", (e as Error).message); }
     });
 
-  server.registerTool("get_inbound_quote", { description: "Quote OKRW -> in-app asset (+ non-convertible bonus). Returns the consentPayload the owner must sign externally.", inputSchema: { userId: z.string().min(1), appId: z.string().min(1), amountInOkrwMinor: UINT, payer: ADDR } },
+  server.registerTool("get_inbound_quote", { description: "Quote OKRW -> in-app asset (+ non-convertible bonus). Returns the consentPayload the owner must sign externally: show the owner this full JSON result so they can run `mobile-web3-owner-signer sign`, then submit the signed JSON as approvalToken.", inputSchema: { userId: z.string().min(1), appId: z.string().min(1), amountInOkrwMinor: UINT, payer: ADDR } },
     async ({ userId, appId, amountInOkrwMinor, payer }) => {
       const a = app(appId); if (!a) return err("APP_NOT_REGISTERED", appId);
       try {

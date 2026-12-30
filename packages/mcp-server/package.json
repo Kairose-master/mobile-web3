@@ -6,7 +6,8 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "mobile-web3-mcp": "./dist/cli.js"
+    "mobile-web3-mcp": "./dist/cli.js",
+    "mobile-web3-owner-signer": "./dist/owner-signer-cli.js"
   },
   "exports": {
     ".": {

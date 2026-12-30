@@ -1,6 +1,7 @@
 import { ConversionCoordinator, ReceiptIssuer, createHanbyeolCardApp, createStarlightQuestApp, ONE_OKRW_WEI, type OkrwPoolSettler, type PartnerValueApp } from "@mobile-web3/app2app";
 import { ApprovalAuthority, PolicyEngine, type SpendingLimits } from "@mobile-web3/policy-ifc";
 import { randomBytes } from "node:crypto";
+import { OwnerApprovalVerifier } from "./owner-keys.js";
 
 type Addr = `0x${string}`;
 const hash = (): Addr => `0x${randomBytes(32).toString("hex")}`;
@@ -49,7 +50,20 @@ export class LocalOkrwSimulatorSettler implements OkrwPoolSettler {
   }
 }
 
-export interface LocalSimulationOptions { spendingLimits?: SpendingLimits; userWallet?: Addr; initialUserOkrw?: bigint; initialPoolOkrw?: bigint }
+/** Long enough for an owner to review and sign by hand. */
+export const DEFAULT_QUOTE_TTL_SEC = 300;
+export const MAX_QUOTE_TTL_SEC = 3600;
+
+export interface LocalSimulationOptions {
+  spendingLimits?: SpendingLimits;
+  userWallet?: Addr;
+  initialUserOkrw?: bigint;
+  initialPoolOkrw?: bigint;
+  /** Owner's Ed25519 public key (SPKI PEM or base64). When omitted, an in-process owner key is generated (tests/demos only). */
+  ownerPublicKeyPem?: string;
+  /** Quote lifetime in seconds, 1..MAX_QUOTE_TTL_SEC. Defaults to DEFAULT_QUOTE_TTL_SEC. */
+  quoteTtlSec?: number;
+}
 
 export interface LocalSimulationRuntime {
   coordinator: ConversionCoordinator;
@@ -57,16 +71,26 @@ export interface LocalSimulationRuntime {
   settler: LocalOkrwSimulatorSettler;
   policy: PolicyEngine;
   /**
-   * OWNER-SIDE authority. It belongs to the owner's approval device and must NOT be passed to the MCP server.
-   * In this local simulation it lives in-process only so tests/CLI can act as the owner.
+   * Authority used by the policy engine. With `ownerPublicKeyPem` it is verify-only and cannot issue approvals.
+   * Without it, it also holds a generated OWNER-SIDE private key so tests can act as the owner; never pass that
+   * authority to the MCP server.
    */
   ownerAuthority: ApprovalAuthority;
   userWallet: Addr;
 }
 
+/** The sample-app factories take no options, so set the TTL on the config the app reads for each quote. */
+function setQuoteTtl(app: PartnerValueApp, ttlSec: number): void {
+  const { cfg } = app as unknown as { cfg?: { quoteTtlMs?: number } };
+  if (!cfg) throw new Error("sample app has no quote TTL configuration");
+  cfg.quoteTtlMs = ttlSec * 1000;
+}
+
 /** Fictional apps + local OKRW simulator + coordinator + fail-closed policy engine. */
 export function createLocalSimulationRuntime(opts: LocalSimulationOptions = {}): LocalSimulationRuntime {
-  const ownerAuthority = new ApprovalAuthority();
+  const quoteTtlSec = opts.quoteTtlSec ?? DEFAULT_QUOTE_TTL_SEC;
+  if (!Number.isInteger(quoteTtlSec) || quoteTtlSec < 1 || quoteTtlSec > MAX_QUOTE_TTL_SEC) throw new Error(`quoteTtlSec must be an integer from 1 to ${MAX_QUOTE_TTL_SEC}`);
+  const ownerAuthority = opts.ownerPublicKeyPem === undefined ? new ApprovalAuthority() : new OwnerApprovalVerifier(opts.ownerPublicKeyPem);
   const policy = new PolicyEngine({ authority: ownerAuthority, spendingLimits: opts.spendingLimits ?? { maxPerTxOkrwMinor: 100_000n * ONE_OKRW_WEI, maxPerPeriodOkrwMinor: 500_000n * ONE_OKRW_WEI } });
   const settler = new LocalOkrwSimulatorSettler();
   const userWallet = opts.userWallet ?? (`0x${"a1".repeat(20)}` as Addr);
@@ -74,6 +98,6 @@ export function createLocalSimulationRuntime(opts: LocalSimulationOptions = {}):
   settler.fundPool(opts.initialPoolOkrw ?? 1_000_000n * ONE_OKRW_WEI);
   const coordinator = new ConversionCoordinator({ receiptIssuer: new ReceiptIssuer(), policyEvaluator: { evaluate: (r) => policy.evaluateActionPolicy(r) }, settler });
   const apps = [createStarlightQuestApp(), createHanbyeolCardApp()];
-  for (const a of apps) coordinator.registerApp(a);
+  for (const a of apps) { setQuoteTtl(a, quoteTtlSec); coordinator.registerApp(a); }
   return { coordinator, apps, settler, policy, ownerAuthority, userWallet };
 }
