@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer as createNetServer } from "node:net";
 import { createServer, type Server } from "node:http";
 import { homedir, tmpdir } from "node:os";
@@ -14,7 +14,14 @@ import {
   createX402NativeClient, createX402NodeMiddleware, nativePaymentRequirements,
 } from "../index.js";
 
-const anvilBin = [resolve(homedir(), ".foundry/bin/anvil")].find(existsSync) ?? "anvil";
+// Probe by running the binary: a bare "anvil" fallback says nothing about whether it is installed.
+const isRunnable = (bin: string) => spawnSync(bin, ["--version"], { stdio: "ignore" }).status === 0;
+const runnableAnvil = [resolve(homedir(), ".foundry/bin/anvil"), "anvil"].find(isRunnable);
+const canRun = runnableAnvil !== undefined;
+const anvilBin = runnableAnvil ?? "anvil";
+if (!canRun && process.env.REQUIRE_ANVIL_E2E === "1") {
+  throw new Error("REQUIRE_ANVIL_E2E=1 but no runnable anvil was found in ~/.foundry/bin or on PATH. Install Foundry.");
+}
 // Anvil's publicly documented deterministic dev keys (test-only, hold no real value).
 const PAYER_KEY = "0x7c852118294e51e653712a81e05800f419141751be58f605c371e15141b007a6" as Hex; // anvil #3
 const OTHER_KEY = "0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a" as Hex; // anvil #4
@@ -26,7 +33,6 @@ const freePort = () => new Promise<number>((res, rej) => {
   const s = createNetServer(); s.unref(); s.on("error", rej);
   s.listen(0, "127.0.0.1", () => { const p = (s.address() as { port: number }).port; s.close(() => res(p)); });
 });
-const canRun = existsSync(anvilBin) || anvilBin === "anvil";
 let anvil: ChildProcess | undefined;
 let server: Server | undefined;
 let storeDir = "";

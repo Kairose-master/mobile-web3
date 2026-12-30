@@ -7,7 +7,8 @@
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
     "demo": "tsx src/cli-demo.ts",
-    "demo:ui": "tsx src/web-server.ts"
+    "demo:ui": "tsx src/web-server.ts",
+    "demo:x402-anvil": "tsx src/x402-anvil-demo.ts"
   },
   "dependencies": {
     "@mobile-web3/shared": "workspace:*",

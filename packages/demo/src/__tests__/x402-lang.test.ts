@@ -6,7 +6,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import type { Hex } from "viem";
 import { ERC7528_NATIVE_ASSET, SqliteConsumptionStore, TP_ERR, buildTransactionProofBinding, canonicalBindingBytes, type NativeChainReader } from "@mobile-web3/web3-settlement";
 import { createDemoRuntime, DEMO_PHONE_ALLOWLIST } from "../runtime.js";
-import { createDemoServer, DEMO_X402_PAY_TO, DEMO_X402_PRICE_WEI, type DemoWebServer } from "../web-server.js";
+import { createDemoServer, DEMO_X402_PAY_TO, DEMO_X402_PRICE_WEI, X402_CHALLENGE_ONLY_HINT, x402OptionsFromEnv, type DemoWebServer } from "../web-server.js";
 
 const dec = (h: string) => JSON.parse(Buffer.from(h, "base64").toString("utf8"));
 const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64");
@@ -48,8 +48,15 @@ describe("x402 paid quote endpoint", () => {
     const header = enc({ x402Version: 2, resource: pr.resource, accepted: req, payload: { transactionId: TX, payer: acct.address, signature } });
     const r = await fetch(base + "/api/x402/quote", { headers: { "PAYMENT-SIGNATURE": header } });
     expect(r.status).toBe(402);
-    expect((await r.json()).error).toBe(TP_ERR.notFound);
+    const body = await r.json();
+    expect(body.error).toBe(TP_ERR.notFound);
+    expect(body.resource.description).toBe(X402_CHALLENGE_ONLY_HINT);
     expect(existsSync(defaultPath)).toBe(false);
+  });
+
+  it("env config: no RPC means no chain; an unreachable RPC fails instead of silently downgrading", async () => {
+    expect(await x402OptionsFromEnv({})).toBeUndefined();
+    await expect(x402OptionsFromEnv({ ANVIL_RPC_URL: "http://127.0.0.1:1" })).rejects.toThrow(/Cannot reach the Anvil RPC/);
   });
 
   it("returns 402 with PAYMENT-REQUIRED by default", async () => {

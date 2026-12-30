@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createDemoRuntime, runAllScenarios, USER_WALLET, OKRW, INITIAL_USER_OKRW } from "../runtime.js";
 import { runCliDemo } from "../cli-demo.js";
+import { resolveLang } from "../lang.js";
 import { createDemoWebServer, type DemoWebServer } from "../web-server.js";
 
 describe("demo runtime E2E", () => {
@@ -17,7 +18,37 @@ describe("demo runtime E2E", () => {
     const lines: string[] = [];
     const { allPassed } = await runCliDemo((s) => lines.push(s));
     expect(allPassed).toBe(true);
-    expect(lines.join("\n")).toContain('"allPassed":true');
+    const out = lines.join("\n");
+    expect(out).toContain('"allPassed":true');
+    expect(out).toContain("Only the owner can approve");
+    expect(out).not.toMatch(/[가-힣]/);
+  });
+
+  it("CLI demo proves the agent is blocked until the owner approves", async () => {
+    const { results } = await runCliDemo(() => {});
+    const ids = results.map((r) => r.id);
+    expect(ids.indexOf("agent-without-approval")).toBeGreaterThanOrEqual(0);
+    expect(ids.indexOf("agent-without-approval")).toBeLessThan(ids.indexOf("outbound-converted"));
+    expect(ids.indexOf("outbound-converted")).toBeLessThan(ids.indexOf("inbound-converted"));
+    for (const r of results) expect(r.pass, r.id).toBe(true);
+  });
+
+  it("CLI demo supports Korean and fits a 100-column terminal in both languages", async () => {
+    const width = (s: string) => [...s].reduce((w, c) => w + (/[ᄀ-ᇿ㄰-㆏가-힣]/.test(c) ? 2 : 1), 0);
+    for (const lang of ["en", "ko"] as const) {
+      const lines: string[] = [];
+      expect((await runCliDemo((s) => lines.push(s), { lang })).allPassed).toBe(true);
+      expect(lines.join("\n").includes("한별 카드")).toBe(lang === "ko");
+      for (const l of lines) expect(width(l), l).toBeLessThanOrEqual(100);
+    }
+  });
+
+  it("resolves the language from --lang, then MOBILE_WEB3_LANG, then English", () => {
+    expect(resolveLang([], {})).toBe("en");
+    expect(resolveLang([], { MOBILE_WEB3_LANG: "ko" })).toBe("ko");
+    expect(resolveLang(["--lang", "en"], { MOBILE_WEB3_LANG: "ko" })).toBe("en");
+    expect(resolveLang(["--lang=ko"], {})).toBe("ko");
+    expect(() => resolveLang(["--lang", "fr"], {})).toThrow(/Unsupported --lang/);
   });
 
   it("formats 18-decimal OKRW cleanly", async () => {

@@ -10,9 +10,11 @@ import {
   createX402NodeMiddleware, SqliteConsumptionStore, X402NativeFacilitator, X402_CONSUMPTION_DB_ENV, type ConsumptionStore, nativePaymentRequirements, type NativeChainReader, type X402Settler,
 } from "@mobile-web3/web3-settlement";
 import type { Hex } from "viem";
+import { ANVIL_CHAIN_ID, connectAnvil } from "./anvil.js";
+import { resolveLang } from "./lang.js";
 
 /** Demo x402 defaults (local Anvil-style chain id, fictional pay-to). */
-export const DEMO_X402_CHAIN_ID = 31337;
+export const DEMO_X402_CHAIN_ID = ANVIL_CHAIN_ID;
 export const DEMO_X402_PAY_TO = "0x000000000000000000000000000000000000dEaD" as Hex;
 export const DEMO_X402_PRICE_WEI = 10n ** 15n;
 
@@ -36,10 +38,30 @@ export function demoConsumptionDbPath(): string {
 
 export interface DemoServerOptions { x402?: DemoX402Options }
 
+/** Shown in the 402 challenge (resource.description) when no chain is configured. */
+export const X402_CHALLENGE_ONLY_HINT =
+  "Demo challenge only: do not pay. No RPC is configured, so every payment proof is rejected. "
+  + "To accept local Anvil payments, restart with MOBILE_WEB3_X402_RPC_URL=http://127.0.0.1:8545";
+
+/**
+ * Optional Anvil-backed x402 mode: MOBILE_WEB3_X402_RPC_URL, else ANVIL_RPC_URL. Returns undefined when neither is set.
+ * Throws if the RPC is unreachable or is not a local Anvil chain (the demo pay-to is a burn address).
+ */
+export async function x402OptionsFromEnv(env: NodeJS.ProcessEnv = process.env): Promise<(DemoX402Options & { rpcUrl: string }) | undefined> {
+  const rpcUrl = env.MOBILE_WEB3_X402_RPC_URL || env.ANVIL_RPC_URL;
+  if (!rpcUrl) return undefined;
+  const { publicClient } = await connectAnvil(rpcUrl);
+  // A restarted Anvil can reproduce earlier transaction hashes (same dev key and nonce), which a shared store would
+  // reject as replays. Keying the file by genesis hash keeps one durable store per chain instance.
+  const genesis = await publicClient.getBlock({ blockNumber: 0n });
+  const path = env[X402_CONSUMPTION_DB_ENV] || join(tmpdir(), `mobile-web3-demo-x402-consumption-${genesis.hash.slice(2, 18)}.sqlite`);
+  return { rpcUrl, publicClient, store: new SqliteConsumptionStore(path) };
+}
+
 /**
  * Default demo chain reader: knows no transactions, so EVERY proof is rejected
  * (invalid_exact_transaction_proof_transaction_not_found). The default demo only serves the 402 challenge;
- * real settlement needs an injected publicClient (e.g. Anvil) or facilitator.
+ * real settlement needs MOBILE_WEB3_X402_RPC_URL / ANVIL_RPC_URL, or an injected publicClient or facilitator.
  */
 export const EMPTY_CHAIN_READER: NativeChainReader = {
   getTransaction: (async () => { throw new Error("transaction_not_found"); }) as unknown as NativeChainReader["getTransaction"],
@@ -132,6 +154,7 @@ export async function createDemoWebServer(opts?: DemoRuntimeOptions, serverOpts?
 
 export function createDemoServer(runtime: DemoRuntime, opts: DemoServerOptions = {}): DemoWebServer {
   const x = opts.x402 ?? {};
+  const challengeOnly = !x.facilitator && !x.publicClient;
   const facilitator: X402Settler = x.facilitator
     ?? new X402NativeFacilitator({ publicClient: x.publicClient ?? EMPTY_CHAIN_READER, minConfirmations: x.minConfirmations,
       store: x.store ?? new SqliteConsumptionStore(demoConsumptionDbPath()) });
@@ -141,7 +164,7 @@ export function createDemoServer(runtime: DemoRuntime, opts: DemoServerOptions =
   });
   const paid = createX402NodeMiddleware({
     facilitator, requirements,
-    resource: (req) => ({ url: `http://${req.headers.host ?? "localhost"}/api/x402/quote`, description: "Live conversion quote snapshot (fictional partner apps)", mimeType: "application/json" }),
+    resource: (req) => ({ url: `http://${req.headers.host ?? "localhost"}/api/x402/quote`, description: challengeOnly ? X402_CHALLENGE_ONLY_HINT : "Live conversion quote snapshot (fictional partner apps)", mimeType: "application/json" }),
   });
   const quoteHandler = paid(async (_req, res, settlement) => {
     const st = await runtime.getState();
@@ -330,16 +353,25 @@ refresh();
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const port = Number(process.env.PORT ?? 3402);
-  createDemoWebServer()
-    .then(async (s) => {
+  Promise.resolve()
+    .then(async () => {
+      const lang = resolveLang();
+      const x402 = await x402OptionsFromEnv();
+      const s = await createDemoWebServer(undefined, { x402 });
       const url = await s.listen(port, process.env.HOST ?? "127.0.0.1");
-      console.log(`${DISCLAIMER}\n데모 UI: ${url}`);
-      const stop = () => void s.close().then(() => process.exit(0));
+      if (lang === "ko") {
+        console.log(`${DISCLAIMER}\n데모 UI: ${url}/?lang=ko`);
+        console.log(x402 ? `x402: ${x402.rpcUrl} 의 Anvil 결제를 검증합니다 (${url}/api/x402/quote)` : "x402: 402 챌린지만 제공. Anvil 결제를 받으려면 MOBILE_WEB3_X402_RPC_URL을 설정하세요.");
+      } else {
+        console.log(`Independent open-source prototype. Local simulation, no real funds.\nDemo UI: ${url}/?lang=en`);
+        console.log(x402 ? `x402: verifying Anvil payments via ${x402.rpcUrl} (${url}/api/x402/quote)` : "x402: challenge only. Set MOBILE_WEB3_X402_RPC_URL to accept local Anvil payments.");
+      }
+      const stop = () => void s.close().then(() => { void x402?.store?.close?.(); process.exit(0); });
       process.on("SIGINT", stop);
       process.on("SIGTERM", stop);
     })
     .catch((e) => {
-      console.error(e);
+      console.error(e instanceof Error ? e.message : e);
       process.exit(1);
     });
 }
