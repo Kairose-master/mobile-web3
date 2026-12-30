@@ -1,0 +1,2 @@
+# MeshKit has no PyPI release, so it is installed from a pinned upstream commit.
+meshkit @ git+https://github.com/Q00/meshkit.git@44a364c03c5651d260c5b11fc06ce5747d8ac252#subdirectory=meshkit-py

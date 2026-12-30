@@ -10,7 +10,7 @@
     "test:contracts": "cd contracts && forge test -vv",
     "demo:ios": "bash examples/ios/demo.sh",
     "demo:ui": "pnpm --filter @mobile-web3/demo demo:ui",
-    "typecheck": "pnpm -r build && tsc -p scripts/maroo-testnet/tsconfig.json && tsc -p examples/llm-agent/tsconfig.json",
+    "typecheck": "pnpm -r build && tsc -p scripts/maroo-testnet/tsconfig.json && tsc -p examples/llm-agent/tsconfig.json && tsc -p examples/meshkit/tsconfig.json",
     "demo:sim": "pnpm build && pnpm --filter @mobile-web3/demo demo",
     "demo:x402-anvil": "pnpm --filter @mobile-web3/demo demo:x402-anvil",
     "conformance": "pnpm --filter @mobile-web3/conformance conformance",
@@ -18,7 +18,9 @@
     "maroo:deploy": "tsx scripts/maroo-testnet/deploy.ts",
     "maroo:e2e": "tsx scripts/maroo-testnet/e2e.ts",
     "maroo:partner": "tsx scripts/maroo-testnet/partner-testnet.ts",
-    "demo:llm-agent": "tsx examples/llm-agent/run.ts"
+    "demo:llm-agent": "tsx examples/llm-agent/run.ts",
+    "demo:meshkit": "bash examples/meshkit/run.sh",
+    "test:meshkit": "pnpm build && bash examples/meshkit/setup.sh && examples/meshkit/.venv/bin/python examples/meshkit/test_meshkit_adapter.py -v"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

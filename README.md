@@ -120,6 +120,8 @@ This version accepts only apps marked `fictional: true`, so it cannot register a
 
 [Use-case examples](./examples/use-cases/): eight illustrative approval scenarios, showing what v1 supports and what needs an extension.
 
+[MeshKit example](./examples/meshkit/): signed app-to-app MCP calls and receipts in front of a partner server, using [MeshKit](https://github.com/Q00/meshkit) by Prof. 이재규 (Q00). Only the owner's signature authorizes a conversion.
+
 ## Packages and architecture
 
 | Package | Purpose |
