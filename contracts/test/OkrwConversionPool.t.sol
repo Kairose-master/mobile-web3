@@ -10,6 +10,12 @@ interface Vm {
     function deal(address, uint256) external;
     function expectRevert(bytes calldata) external;
     function expectRevert(bytes4) external;
+    function sign(uint256, bytes32) external pure returns (uint8 v, bytes32 r, bytes32 s);
+    function addr(uint256) external pure returns (address);
+    function chainId(uint256) external;
+    function warp(uint256) external;
+    function etch(address, bytes calldata) external;
+    function expectEmit(bool, bool, bool, bool, address) external;
 }
 
 /// Malicious recipient/payer that tries to re-enter the pool when receiving native OKRW.
@@ -315,5 +321,304 @@ contract OkrwConversionPoolTest {
         r.arm(0, bytes32(0));
         r.doRefund(id);
         require(address(r).balance == 100 * OKRW && pool.poolBalance() == 5000 * OKRW, "single refund");
+    }
+
+    // ---- EIP-712 owner approval (App2App Protocol v1) ----
+    event Settled(bytes32 indexed conversionId, address indexed recipient, uint256 amount);
+    event OwnerApprovalSettled(
+        bytes32 indexed conversionId, address indexed owner, bytes32 indexed partnerIdHash,
+        uint256 nonce, address recipient, uint256 amountOut
+    );
+    event OwnerNonceRevoked(address indexed owner, uint256 indexed nonce);
+
+    uint256 constant OWNER_PK = 0xA11CE;
+    uint256 constant SECP256K1_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141;
+
+    function _approval() internal view returns (OkrwConversionPool.OwnerApprovalData memory a) {
+        a.conversionId = keccak256("conversion-1");
+        a.quoteHash = keccak256("quote-1");
+        a.partnerIdHash = keccak256("partner-a");
+        a.owner = vm.addr(OWNER_PK);
+        a.agent = address(0xA6E27);
+        a.agentIdHash = keccak256("agent-1");
+        a.direction = 0;
+        a.amountIn = 1000;
+        a.amountOut = 700 * OKRW;
+        a.recipient = bob;
+        a.nonce = 7;
+        a.deadline = block.timestamp + 1 hours;
+    }
+
+    function _sign(uint256 pk, OkrwConversionPool.OwnerApprovalData memory a) internal view returns (bytes memory) {
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, pool.ownerApprovalDigest(a));
+        return abi.encodePacked(r, s, v);
+    }
+
+    function _settle(OkrwConversionPool.OwnerApprovalData memory a, bytes memory sig) internal {
+        vm.prank(coord);
+        pool.settleOutboundWithOwnerApproval(a, sig);
+    }
+
+    /// Expects settlement to revert with `err` and leave no trace.
+    function _settleReverts(OkrwConversionPool.OwnerApprovalData memory a, bytes memory sig, bytes memory err) internal {
+        uint256 balanceBefore = pool.poolBalance();
+        bool nonceBefore = pool.usedOwnerNonces(a.owner, a.nonce);
+        (bool settledBefore, , ) = pool.getOutboundStatus(a.conversionId);
+        vm.expectRevert(err);
+        _settle(a, sig);
+        (bool settledAfter, , ) = pool.getOutboundStatus(a.conversionId);
+        require(pool.poolBalance() == balanceBefore, "funds moved");
+        require(pool.usedOwnerNonces(a.owner, a.nonce) == nonceBefore, "nonce changed");
+        require(settledAfter == settledBefore, "settlement changed");
+    }
+
+    function _err(bytes4 selector) internal pure returns (bytes memory) { return abi.encodeWithSelector(selector); }
+
+    /// Expected hashes were generated with viem's hashStruct / hashTypedData, independently of this contract.
+    function testOwnerApprovalMatchesViemVectors() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        a.owner = address(0xA11CE);
+        a.deadline = 2_000_000_000;
+        require(
+            pool.hashOwnerApproval(a) == 0x43f63461b6c21fd2493457e72509d1fa562e5658e071e34b95734b9e3e80331c, "struct hash"
+        );
+        vm.chainId(31337);
+        vm.etch(address(0xC0DE), address(pool).code); // pins verifyingContract
+        require(
+            OkrwConversionPool(payable(address(0xC0DE))).ownerApprovalDigest(a)
+                == 0x3c3f5d08d72dbc6df48398c393e68db4c751fb9596aeae66c2b851eb48277197,
+            "digest"
+        );
+    }
+
+    function testOwnerApprovalSettles() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        bytes memory sig = _sign(OWNER_PK, a);
+        require(pool.verifyOwnerApproval(a, sig), "verifies");
+        vm.expectEmit(true, true, true, true, address(pool));
+        emit Settled(a.conversionId, bob, 700 * OKRW);
+        vm.expectEmit(true, true, true, true, address(pool));
+        emit OwnerApprovalSettled(a.conversionId, a.owner, a.partnerIdHash, 7, bob, 700 * OKRW);
+        _settle(a, sig);
+        require(bob.balance == 700 * OKRW && pool.poolBalance() == 4300 * OKRW, "paid");
+        require(pool.usedOwnerNonces(a.owner, 7), "nonce used");
+        (bool s, address r, uint256 amount) = pool.getOutboundStatus(a.conversionId);
+        require(s && r == bob && amount == 700 * OKRW, "recorded");
+    }
+
+    function testOwnerApprovalWrongPartner() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        bytes memory sig = _sign(OWNER_PK, a);
+        // Same message signed under another partner's domain salt: isolates the domain separator.
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(
+            OWNER_PK,
+            keccak256(
+                abi.encodePacked(
+                    "\x19\x01", pool.domainSeparatorForPartner(keccak256("partner-b")), pool.hashOwnerApproval(a)
+                )
+            )
+        );
+        _settleReverts(a, abi.encodePacked(r, s, v), _err(OkrwConversionPool.InvalidSignature.selector));
+        a.partnerIdHash = keccak256("partner-b");
+        require(!pool.verifyOwnerApproval(a, sig), "partner bound");
+        _settleReverts(a, sig, _err(OkrwConversionPool.InvalidSignature.selector));
+    }
+
+    function testOwnerApprovalWrongChainId() public {
+        vm.chainId(31337);
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        bytes memory sig = _sign(OWNER_PK, a);
+        vm.chainId(1);
+        require(!pool.verifyOwnerApproval(a, sig), "chain bound");
+        _settleReverts(a, sig, _err(OkrwConversionPool.InvalidSignature.selector));
+        vm.chainId(31337);
+        _settle(a, sig);
+    }
+
+    function testOwnerApprovalWrongContract() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        bytes memory sig = _sign(OWNER_PK, a);
+        OkrwConversionPool other = new OkrwConversionPool(issuer, coord, 1000 * OKRW);
+        require(pool.verifyOwnerApproval(a, sig) && !other.verifyOwnerApproval(a, sig), "contract bound");
+    }
+
+    function testOwnerApprovalExpired() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        bytes memory sig = _sign(OWNER_PK, a);
+        vm.warp(a.deadline + 1);
+        _settleReverts(
+            a, sig, abi.encodeWithSelector(OkrwConversionPool.ApprovalExpired.selector, a.deadline, a.deadline + 1)
+        );
+        vm.warp(a.deadline); // the deadline itself is still valid
+        _settle(a, sig);
+    }
+
+    function testOwnerApprovalReplayedNonce() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        bytes memory sig = _sign(OWNER_PK, a);
+        _settle(a, sig);
+        bytes memory err = abi.encodeWithSelector(OkrwConversionPool.NonceAlreadyUsed.selector, a.owner, a.nonce);
+        _settleReverts(a, sig, err);
+        a.conversionId = keccak256("conversion-2"); // freshly signed conversion, reused nonce
+        _settleReverts(a, _sign(OWNER_PK, a), err);
+        a.nonce = 8;
+        a.amountOut = 1;
+        _settle(a, _sign(OWNER_PK, a));
+    }
+
+    function testOwnerApprovalRevokedNonce() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        bytes memory sig = _sign(OWNER_PK, a);
+        vm.prank(alice);
+        pool.revokeNonce(a.nonce); // someone else's revocation has no effect on the owner
+        require(!pool.usedOwnerNonces(a.owner, a.nonce), "owner scoped");
+        vm.expectEmit(true, true, true, true, address(pool));
+        emit OwnerNonceRevoked(a.owner, a.nonce);
+        vm.prank(a.owner);
+        pool.revokeNonce(a.nonce);
+        _settleReverts(a, sig, abi.encodeWithSelector(OkrwConversionPool.NonceAlreadyUsed.selector, a.owner, a.nonce));
+    }
+
+    function testOwnerApprovalTampered() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        bytes memory sig = _sign(OWNER_PK, a);
+        bytes memory err = _err(OkrwConversionPool.InvalidSignature.selector);
+        a.amountOut += 1;
+        _settleReverts(a, sig, err);
+        a.amountOut -= 1;
+        a.recipient = alice;
+        _settleReverts(a, sig, err);
+        a.recipient = bob;
+        _settle(a, sig); // the untampered approval is still usable
+    }
+
+    function testOwnerApprovalWrongSigner() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        _settleReverts(a, _sign(0xBAD, a), _err(OkrwConversionPool.InvalidSignature.selector));
+    }
+
+    function testOwnerApprovalHighSRejected() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        bytes32 digest = pool.ownerApprovalDigest(a);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(OWNER_PK, digest);
+        bytes32 highS = bytes32(SECP256K1_N - uint256(s));
+        uint8 flippedV = v == 27 ? 28 : 27;
+        require(ecrecover(digest, flippedV, r, highS) == a.owner, "raw ecrecover accepts the malleated form");
+        bytes memory sig = abi.encodePacked(r, highS, flippedV);
+        require(!pool.verifyOwnerApproval(a, sig), "high s");
+        _settleReverts(a, sig, _err(OkrwConversionPool.InvalidSignatureS.selector));
+        // exact boundary: n/2 passes the s check, n/2 + 1 does not
+        _settleReverts(
+            a, abi.encodePacked(r, bytes32(SECP256K1_N / 2 + 1), v), _err(OkrwConversionPool.InvalidSignatureS.selector)
+        );
+        _settleReverts(
+            a, abi.encodePacked(r, bytes32(SECP256K1_N / 2), v), _err(OkrwConversionPool.InvalidSignature.selector)
+        );
+    }
+
+    function testOwnerApprovalMalformedSignature() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(OWNER_PK, pool.ownerApprovalDigest(a));
+        bytes memory badLength = _err(OkrwConversionPool.InvalidSignatureLength.selector);
+        _settleReverts(a, "", badLength);
+        _settleReverts(a, abi.encodePacked(r, s), badLength);
+        _settleReverts(a, abi.encodePacked(r, s, v, uint8(0)), badLength);
+        _settleReverts(a, abi.encodePacked(r, s, v - 27), _err(OkrwConversionPool.InvalidSignatureV.selector));
+        // r = 0 makes ecrecover fail and return address(0)
+        _settleReverts(a, abi.encodePacked(bytes32(0), s, v), _err(OkrwConversionPool.InvalidSignature.selector));
+        require(!pool.verifyOwnerApproval(a, ""), "view returns false");
+        a.owner = address(0);
+        require(!pool.verifyOwnerApproval(a, abi.encodePacked(bytes32(0), s, v)), "zero owner never verifies");
+    }
+
+    function testOwnerApprovalInvalidDirection() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        a.direction = 1;
+        _settleReverts(
+            a, _sign(OWNER_PK, a), abi.encodeWithSelector(OkrwConversionPool.InvalidDirection.selector, uint8(1))
+        );
+    }
+
+    function testOwnerApprovalOnlyCoordinator() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        bytes memory sig = _sign(OWNER_PK, a);
+        vm.expectRevert(OkrwConversionPool.NotCoordinator.selector);
+        vm.prank(a.owner);
+        pool.settleOutboundWithOwnerApproval(a, sig);
+    }
+
+    function testOwnerApprovalPaused() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        bytes memory sig = _sign(OWNER_PK, a);
+        vm.prank(issuer);
+        pool.setPaused(true);
+        _settleReverts(a, sig, _err(OkrwConversionPool.Paused.selector));
+        vm.prank(a.owner);
+        pool.revokeNonce(a.nonce); // owners can still revoke while paused
+        require(pool.usedOwnerNonces(a.owner, a.nonce), "revoked");
+    }
+
+    function testOwnerApprovalZeroChecksAndCap() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        a.recipient = address(0);
+        _settleReverts(a, _sign(OWNER_PK, a), _err(OkrwConversionPool.ZeroAddress.selector));
+        a.recipient = bob;
+        a.owner = address(0);
+        _settleReverts(a, _sign(OWNER_PK, a), _err(OkrwConversionPool.ZeroAddress.selector));
+        a = _approval();
+        a.amountOut = 0;
+        _settleReverts(a, _sign(OWNER_PK, a), _err(OkrwConversionPool.ZeroAmount.selector));
+        a.amountOut = 1001 * OKRW;
+        _settleReverts(
+            a,
+            _sign(OWNER_PK, a),
+            abi.encodeWithSelector(OkrwConversionPool.ExceedsPerTxCap.selector, 1001 * OKRW, 1000 * OKRW)
+        );
+    }
+
+    function testOwnerApprovalCannotUseEscrowedFunds() public {
+        vm.prank(issuer);
+        pool.withdraw(alice, 4900 * OKRW); // 100 available
+        vm.prank(alice);
+        pool.depositInbound{value: 900 * OKRW}(bytes32("in"), alice);
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        _settleReverts(
+            a,
+            _sign(OWNER_PK, a),
+            abi.encodeWithSelector(OkrwConversionPool.InsufficientLiquidity.selector, 100 * OKRW, 700 * OKRW)
+        );
+    }
+
+    function testOwnerApprovalSharesConversionIdsWithSettle() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        vm.prank(coord);
+        pool.settle(a.conversionId, bob, 1);
+        bytes memory err = abi.encodeWithSelector(OkrwConversionPool.DuplicateConversion.selector, a.conversionId);
+        _settleReverts(a, _sign(OWNER_PK, a), err);
+        a.conversionId = keccak256("conversion-2");
+        _settle(a, _sign(OWNER_PK, a));
+        vm.expectRevert(abi.encodeWithSelector(OkrwConversionPool.DuplicateConversion.selector, a.conversionId));
+        vm.prank(coord);
+        pool.settle(a.conversionId, bob, 1);
+    }
+
+    function testOwnerApprovalTransferFailureKeepsNonce() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        a.recipient = address(new Rejecter());
+        _settleReverts(a, _sign(OWNER_PK, a), _err(OkrwConversionPool.TransferFailed.selector));
+    }
+
+    function testOwnerApprovalReentrancy() public {
+        Reenterer r = new Reenterer(pool);
+        vm.prank(issuer);
+        pool.setCoordinator(address(r)); // recipient is also the coordinator, so only the lock can stop it
+        r.arm(1, bytes32(0));
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        a.recipient = address(r);
+        bytes memory sig = _sign(OWNER_PK, a);
+        vm.expectRevert(OkrwConversionPool.TransferFailed.selector);
+        vm.prank(address(r));
+        pool.settleOutboundWithOwnerApproval(a, sig);
+        require(!pool.usedOwnerNonces(a.owner, a.nonce) && pool.poolBalance() == 5000 * OKRW, "rolled back");
     }
 }

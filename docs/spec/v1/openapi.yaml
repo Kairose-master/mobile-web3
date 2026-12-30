@@ -1,0 +1,598 @@
+openapi: 3.1.0
+info:
+  title: Mobile-Web3 App2App Partner API
+  version: "1.0"
+  summary: Partner HTTP API for protocol mobile-web3-app2app/v1.
+  license:
+    name: Apache 2.0
+    identifier: Apache-2.0
+  description: |
+    Partners implement this API to convert between app points and OKRW.
+
+    - Amounts are base-10 integer strings in minor units; timestamps are Unix seconds.
+    - Errors use RFC 9457 Problem Details (https://www.rfc-editor.org/info/rfc9457/).
+    - Operations that document a 402 response may require payment through x402 v2
+      (https://github.com/coinbase/x402).
+    - Protocol v1 does not define how HTTP callers authenticate. Deployments must
+      protect these endpoints and document their mechanism.
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+servers:
+  - url: https://{partnerHost}
+    description: Partner deployment
+    variables:
+      partnerHost:
+        default: partner.example.com
+        description: Host serving the partner API.
+tags:
+  - name: Discovery
+  - name: Balances
+  - name: Quotes
+  - name: Conversions
+  - name: Authorization
+    description: Delegation mandates and revocations.
+  - name: Receipts
+  - name: Webhooks
+
+paths:
+  /v1/manifest:
+    get:
+      tags: [Discovery]
+      operationId: getManifest
+      summary: Get the partner manifest
+      responses:
+        "200":
+          description: Partner manifest.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartnerManifest"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /v1/balances/{userId}:
+    get:
+      tags: [Balances]
+      operationId: getBalance
+      summary: Get a user's app-point balance
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: Current balance.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Balance"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /v1/quotes:
+    post:
+      tags: [Quotes]
+      operationId: createQuote
+      summary: Create a conversion quote
+      parameters:
+        - $ref: "#/components/parameters/PaymentSignature"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuoteRequest"
+      responses:
+        "201":
+          description: Quote created in state QUOTED.
+          headers:
+            PAYMENT-RESPONSE:
+              $ref: "#/components/headers/PaymentResponse"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Quote"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /v1/conversions:
+    post:
+      tags: [Conversions]
+      operationId: createConversion
+      summary: Request a conversion
+      description: |
+        Repeating a request with the same Idempotency-Key and body returns the
+        original result. Reusing the key with a different body returns
+        MW3_IDEMPOTENCY_CONFLICT.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/PaymentSignature"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConversionRequest"
+      responses:
+        "201":
+          description: Conversion accepted. The receipt carries its current state.
+          headers:
+            PAYMENT-RESPONSE:
+              $ref: "#/components/headers/PaymentResponse"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          $ref: "#/components/responses/PaymentRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "502":
+          $ref: "#/components/responses/SettlementFailed"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /v1/conversions/{conversionId}:
+    get:
+      tags: [Conversions]
+      operationId: getConversion
+      summary: Get a conversion's current state
+      parameters:
+        - $ref: "#/components/parameters/ConversionId"
+      responses:
+        "200":
+          description: Receipt for the current state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /v1/conversions/{conversionId}/cancel:
+    post:
+      tags: [Conversions]
+      operationId: cancelConversion
+      summary: Cancel a conversion
+      description: Allowed from REQUESTED, AWAITING_OWNER_APPROVAL or APPROVED.
+      parameters:
+        - $ref: "#/components/parameters/ConversionId"
+      requestBody:
+        $ref: "#/components/requestBodies/ConversionAction"
+      responses:
+        "200":
+          description: Conversion is CANCELED.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /v1/conversions/{conversionId}/reverse:
+    post:
+      tags: [Conversions]
+      operationId: reverseConversion
+      summary: Start reversing a settled conversion
+      description: Allowed only from SETTLED. Moves to REVERSAL_PENDING, then REVERSED.
+      parameters:
+        - $ref: "#/components/parameters/ConversionId"
+      requestBody:
+        $ref: "#/components/requestBodies/ConversionAction"
+      responses:
+        "202":
+          description: Reversal accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "502":
+          $ref: "#/components/responses/SettlementFailed"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /v1/mandates:
+    post:
+      tags: [Authorization]
+      operationId: registerMandate
+      summary: Register a delegation mandate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DelegationMandate"
+      responses:
+        "201":
+          description: Mandate registered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DelegationMandate"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /v1/revocations:
+    post:
+      tags: [Authorization]
+      operationId: createRevocation
+      summary: Revoke a mandate, approval or partner key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Revocation"
+      responses:
+        "201":
+          description: Revocation recorded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Revocation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Problem"
+
+  /v1/receipts/{receiptId}:
+    get:
+      tags: [Receipts]
+      operationId: getReceipt
+      summary: Get a signed receipt
+      parameters:
+        - $ref: "#/components/parameters/ReceiptId"
+      responses:
+        "200":
+          description: Signed receipt.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Problem"
+
+webhooks:
+  protocolEvent:
+    post:
+      tags: [Webhooks]
+      operationId: onProtocolEvent
+      summary: Receive a protocol event
+      description: |
+        Before parsing the body, receivers must verify X-MW3-Signature over the raw
+        bytes using a constant-time comparison, and reject timestamps outside the
+        replay tolerance (default 300 seconds). Deduplicate on X-MW3-Event-Id.
+      parameters:
+        - $ref: "#/components/parameters/WebhookSignature"
+        - $ref: "#/components/parameters/WebhookEventId"
+        - $ref: "#/components/parameters/WebhookPartnerId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookEvent"
+      responses:
+        "204":
+          description: Event accepted, or already processed.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/Problem"
+
+components:
+  parameters:
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    ConversionId:
+      name: conversionId
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^0x[0-9a-fA-F]{64}$"
+    ReceiptId:
+      name: receiptId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Unique key for one logical conversion request.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+    PaymentSignature:
+      name: PAYMENT-SIGNATURE
+      in: header
+      required: false
+      description: >-
+        x402 v2 PaymentPayload as base64-encoded JSON. Send it when retrying after a
+        402 response.
+      schema:
+        type: string
+        contentEncoding: base64
+        contentMediaType: application/json
+    WebhookSignature:
+      name: X-MW3-Signature
+      in: header
+      required: true
+      description: >-
+        t=<unix-seconds>,v1=<hex HMAC-SHA256>, where the HMAC is computed with the
+        webhook secret over "<t>.<rawBody>".
+      schema:
+        type: string
+        pattern: "^t=[0-9]+,v1=[0-9a-fA-F]{64}$"
+    WebhookEventId:
+      name: X-MW3-Event-Id
+      in: header
+      required: true
+      description: UUID or opaque ID, equal to eventId in the body.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    WebhookPartnerId:
+      name: X-MW3-Partner-Id
+      in: header
+      required: true
+      description: Equal to partnerId in the body.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+
+  headers:
+    PaymentRequired:
+      required: true
+      description: x402 v2 PaymentRequired object as base64-encoded JSON.
+      schema:
+        type: string
+        contentEncoding: base64
+        contentMediaType: application/json
+    PaymentResponse:
+      required: false
+      description: >-
+        x402 v2 SettlementResponse as base64-encoded JSON, present when a payment was
+        processed.
+      schema:
+        type: string
+        contentEncoding: base64
+        contentMediaType: application/json
+    RetryAfter:
+      required: false
+      description: Seconds to wait before retrying.
+      schema:
+        type: integer
+        minimum: 0
+
+  requestBodies:
+    ConversionAction:
+      required: false
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ConversionActionRequest"
+
+  responses:
+    BadRequest:
+      description: MW3_INVALID_SCHEMA
+      content: &problemContent
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: MW3_INVALID_SIGNATURE or MW3_DOMAIN_MISMATCH
+      content: *problemContent
+    PaymentRequired:
+      description: >-
+        MW3_PAYMENT_REQUIRED. Pay using the PAYMENT-REQUIRED terms, then retry with the
+        PAYMENT-SIGNATURE request header.
+      headers:
+        PAYMENT-REQUIRED:
+          $ref: "#/components/headers/PaymentRequired"
+        PAYMENT-RESPONSE:
+          $ref: "#/components/headers/PaymentResponse"
+      content: *problemContent
+    Forbidden:
+      description: >-
+        MW3_UNAUTHORIZED_PARTNER, MW3_OWNER_APPROVAL_REQUIRED or MW3_MANDATE_REVOKED
+      content: *problemContent
+    NotFound:
+      description: MW3_NOT_FOUND
+      content: *problemContent
+    Conflict:
+      description: >-
+        MW3_NONCE_REPLAY, MW3_IDEMPOTENCY_CONFLICT or MW3_INVALID_STATE_TRANSITION
+      content: *problemContent
+    Gone:
+      description: MW3_QUOTE_EXPIRED or MW3_APPROVAL_EXPIRED
+      content: *problemContent
+    Unprocessable:
+      description: MW3_LIMIT_EXCEEDED or MW3_INSUFFICIENT_BALANCE
+      content: *problemContent
+    RateLimited:
+      description: MW3_RATE_LIMITED
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content: *problemContent
+    SettlementFailed:
+      description: MW3_SETTLEMENT_FAILED
+      content: *problemContent
+    Unavailable:
+      description: MW3_INSUFFICIENT_LIQUIDITY
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content: *problemContent
+    Problem:
+      description: Any other protocol error; see code.
+      content: *problemContent
+
+  schemas:
+    PartnerManifest:
+      $ref: ./schemas/partner-manifest.schema.json
+    Quote:
+      $ref: ./schemas/quote.schema.json
+    ConversionRequest:
+      $ref: ./schemas/conversion-request.schema.json
+    OwnerApproval:
+      $ref: ./schemas/owner-approval.schema.json
+    DelegationMandate:
+      $ref: ./schemas/delegation-mandate.schema.json
+    Revocation:
+      $ref: ./schemas/revocation.schema.json
+    Receipt:
+      $ref: ./schemas/receipt.schema.json
+    WebhookEvent:
+      $ref: ./schemas/webhook-event.schema.json
+    Error:
+      $ref: ./schemas/error.schema.json
+    QuoteRequest:
+      type: object
+      additionalProperties: false
+      required: [protocolVersion, partnerId, direction, userId, amountIn]
+      properties:
+        protocolVersion:
+          type: string
+          const: "1.0"
+        partnerId:
+          type: string
+          minLength: 1
+          maxLength: 256
+        direction:
+          type: string
+          enum: [outbound, inbound]
+        userId:
+          type: string
+          minLength: 1
+          maxLength: 256
+        amountIn:
+          type: string
+          pattern: "^[0-9]+$"
+          maxLength: 78
+          description: Input amount in minor units of the source asset.
+    Balance:
+      type: object
+      additionalProperties: false
+      required: [protocolVersion, partnerId, userId, assetSymbol, assetDecimals, balance, asOf]
+      properties:
+        protocolVersion:
+          type: string
+          const: "1.0"
+        partnerId:
+          type: string
+          minLength: 1
+          maxLength: 256
+        userId:
+          type: string
+          minLength: 1
+          maxLength: 256
+        assetSymbol:
+          type: string
+          minLength: 1
+          maxLength: 32
+        assetDecimals:
+          type: integer
+          minimum: 0
+          maximum: 255
+        balance:
+          type: string
+          pattern: "^[0-9]+$"
+          maxLength: 78
+          description: Available balance in minor units.
+        asOf:
+          type: integer
+          minimum: 0
+          description: Unix timestamp in seconds.
+    ConversionActionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          maxLength: 1024

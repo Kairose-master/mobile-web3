@@ -198,6 +198,37 @@ MCP 호스트 ──stdio──▶ createMobileWeb3McpServer
 
 - 리셋된 Maroo 테스트넷에 실제 배포하고 새 체인 ID와 주소를 반영하는 작업
 - 실제 파트너 앱 SDK 연동, 영속 저장소와 분산 락
-- x402 여러 호스트 공유 소비 저장소·`/supported`·요청 해시 계산, 외부 소유자 측 서명자, mobile-mcp 실기기 검증
+- x402 여러 호스트 공유 소비 저장소·`/supported`·요청 해시 계산, mobile-mcp 실기기 검증
 - 로컬 퍼스트 동기화와 사설망 신원(v2 로드맵)
 - 국내 규제 검토(게임산업진흥법, 전자금융거래법, 가상자산이용자보호법 등)
+
+## 13. App2App Protocol v1 대응 관계
+
+프로토콜 `mobile-web3-app2app/v1`은 세 부분으로 구성됩니다.
+
+- [`docs/spec/v1/`](./spec/v1/SPEC.md): 규범 명세. [한국어 요약](./spec/v1/SPEC.ko.md), [OpenAPI](./spec/v1/openapi.yaml), [JSON Schema](./spec/v1/schemas/)를 함께 제공합니다.
+- `@mobile-web3/protocol`: v1 메시지와 규칙을 코드로 옮긴 공유 패키지입니다.
+- `@mobile-web3/conformance`: 파트너 HTTP 서버가 명세를 따르는지 검사합니다.
+
+기존 패키지는 v1 이전에 만들어졌습니다. 아래 표는 각 개념의 현재 위치와 v1과의 차이입니다.
+
+| 기존 구성 요소 | v1 대응 항목 | 현재 차이 |
+| :--- | :--- | :--- |
+| `@mobile-web3/shared` | `protocol`의 메시지 타입과 해시 | SDK 내부 타입이며 v1 전송 형식이 아님 |
+| `@mobile-web3/app2app` | 견적, 전환 수명주기, 영수증, 파트너 HTTP API | 프로세스 안에서 `PartnerValueApp`을 호출하며 상태와 오류 코드가 다름 |
+| `@mobile-web3/mcp-server` | MCP 바인딩 | EIP-712 `OwnerApproval` 대신 Ed25519 `approvalToken` 사용 |
+| `@mobile-web3/a2a` | A2A 바인딩 | Ed25519 봉투 사용. Agent Card는 v1을 선택적 확장으로 참조 |
+| `@mobile-web3/web3-settlement` | 정산, 선택적 x402 결제 | x402는 소유자 승인과 별개 |
+| `OkrwConversionPool.sol` | 온체인 정산과 에스크로 | 코디네이터를 신뢰하며 EIP-712 승인을 직접 검증하지 않음 |
+
+수명주기에서 가장 가까운 상태는 다음과 같습니다.
+
+| 기존 단계 | v1 상태 |
+| :--- | :--- |
+| 아웃바운드 `hold` → `settle` → `commit` | `HELD` → `SETTLING` → `SETTLED` |
+| 아웃바운드 `release` | `RELEASED` |
+| 인바운드 `depositInbound` → `credit` → `releaseInbound` | `ESCROWED` → `SETTLING` → `SETTLED` |
+| 인바운드 `refundInbound` | `REFUNDED` |
+| `pending_reconciliation` | 결과가 확정될 때까지 `SETTLING` 유지 |
+
+이름이 비슷해도 뜻이 다른 경우가 있습니다. `releaseInbound`는 전환을 완료하는 단계이고, v1의 `RELEASED`는 hold를 되돌린 상태입니다. `REVERSAL_PENDING`과 `REVERSED`에 해당하는 기능은 아직 코디네이터에 없습니다.

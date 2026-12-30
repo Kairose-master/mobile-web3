@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sign } from "node:crypto";
 import type { OneTimeApprovalToken } from "@mobile-web3/shared";
 import {
-  A2AConversionClient, A2AConversionServer, ENVELOPE_KEY, ReplayGuard, SKILL_CONVERT, SKILL_QUOTE,
-  approvalTokenSigningBytes, generateAgentKeyPair, signEnvelope, verifyEnvelopeSignature, type AgentKeyPair,
+  A2AConversionClient, A2AConversionServer, APP2APP_PROTOCOL_ID, APP2APP_SPEC_URL, ENVELOPE_KEY, ReplayGuard, SKILL_CONVERT, SKILL_QUOTE,
+  approvalTokenSigningBytes, buildConversionAgentCard, generateAgentKeyPair, signEnvelope, verifyEnvelopeSignature, type AgentKeyPair,
 } from "../index.js";
 
 const SERVER_ID = "agent:conversion";
@@ -56,6 +56,26 @@ describe("A2A conversion agent over real @a2a-js/sdk transport", () => {
     expect(card.supportedInterfaces[0].url).toBe(`${baseUrl}/a2a`);
     const legacyPath = await fetch(`${baseUrl}/.well-known/agent.json`);
     expect(legacyPath.status).toBe(200);
+  });
+
+  it("publishes App2App protocol metadata that survives card serialization", async () => {
+    const card = buildConversionAgentCard({ baseUrl });
+    expect(card.protocolVersion).toBe("1.0");
+    expect(card.specUrl).toBe(APP2APP_SPEC_URL);
+    expect(card).not.toHaveProperty("erc8004");
+
+    const discovered = await client.discover();
+    const ext = discovered.capabilities?.extensions.find((e) => e.uri === APP2APP_SPEC_URL);
+    expect(ext).toBeDefined();
+    expect(ext?.required ?? false).toBe(false); // the codec omits false on the wire
+    expect(ext?.params).toEqual({ protocolId: APP2APP_PROTOCOL_ID, protocolVersion: "1.0", specUrl: APP2APP_SPEC_URL });
+  });
+
+  it("includes ERC-8004 metadata only when provided, marked as draft", () => {
+    const erc8004 = { status: "draft" as const, registry: "eip155:31337:0x0000000000000000000000000000000000000001", agentId: "7" };
+    const card = buildConversionAgentCard({ baseUrl, erc8004 });
+    expect(card.erc8004).toEqual(erc8004);
+    expect(card.capabilities?.extensions[0].params?.erc8004).toEqual(erc8004);
   });
 
   it("SendMessage quote + GetTask", async () => {

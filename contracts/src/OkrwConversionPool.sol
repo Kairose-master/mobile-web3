@@ -11,6 +11,34 @@ contract OkrwConversionPool {
     struct OutboundSettlement { bool isSettled; address recipient; uint256 amount; }
     struct InboundEscrow { EscrowState state; address payable payer; uint256 amount; }
 
+    /// @notice Mobile-Web3 App2App Protocol v1 OwnerApproval message; field order matches OWNER_APPROVAL_TYPEHASH.
+    struct OwnerApprovalData {
+        bytes32 conversionId;
+        bytes32 quoteHash;
+        bytes32 partnerIdHash; // keccak256(utf8(partnerId)); also the EIP-712 domain salt
+        address owner;
+        address agent;
+        bytes32 agentIdHash;
+        uint8 direction; // 0 = outbound (app points -> OKRW), 1 = inbound (OKRW -> app points)
+        uint256 amountIn;
+        uint256 amountOut;
+        address recipient;
+        uint256 nonce;
+        uint256 deadline; // unix seconds, inclusive
+    }
+
+    enum SignatureStatus { Ok, BadLength, BadS, BadV, BadSigner }
+
+    bytes32 public constant EIP712_DOMAIN_TYPEHASH =
+        keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract,bytes32 salt)");
+    bytes32 public constant DOMAIN_NAME_HASH = keccak256("MobileWeb3App2App");
+    bytes32 public constant DOMAIN_VERSION_HASH = keccak256("1");
+    bytes32 public constant OWNER_APPROVAL_TYPEHASH = keccak256(
+        "OwnerApproval(bytes32 conversionId,bytes32 quoteHash,bytes32 partnerIdHash,address owner,address agent,bytes32 agentIdHash,uint8 direction,uint256 amountIn,uint256 amountOut,address recipient,uint256 nonce,uint256 deadline)"
+    );
+    /// @dev secp256k1 curve order / 2; larger s values are malleable duplicates and are rejected.
+    uint256 private constant SECP256K1N_HALF = 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0;
+
     address public immutable issuer;
     address public coordinator;
     uint256 public maxPerTx;
@@ -21,6 +49,9 @@ contract OkrwConversionPool {
     mapping(bytes32 => InboundEscrow) public escrows;
 
     uint256 private _lock = 1;
+
+    /// @notice Owner nonces consumed by settlement or revoked by the owner. Shared across all partners.
+    mapping(address => mapping(uint256 => bool)) public usedOwnerNonces;
 
     error NotIssuer();
     error NotCoordinator();
@@ -33,6 +64,13 @@ contract OkrwConversionPool {
     error InsufficientLiquidity(uint256 available, uint256 requested);
     error InvalidEscrowState(bytes32 conversionId, EscrowState state);
     error TransferFailed();
+    error ApprovalExpired(uint256 deadline, uint256 currentTime);
+    error NonceAlreadyUsed(address owner, uint256 nonce);
+    error InvalidDirection(uint8 direction);
+    error InvalidSignature();
+    error InvalidSignatureLength();
+    error InvalidSignatureS();
+    error InvalidSignatureV();
 
     event Funded(address indexed from, uint256 amount);
     event Withdrawn(address indexed issuer, address indexed to, uint256 amount);
@@ -43,6 +81,15 @@ contract OkrwConversionPool {
     event CoordinatorUpdated(address indexed coordinator);
     event MaxPerTxUpdated(uint256 cap);
     event PausedSet(bool paused);
+    event OwnerApprovalSettled(
+        bytes32 indexed conversionId,
+        address indexed owner,
+        bytes32 indexed partnerIdHash,
+        uint256 nonce,
+        address recipient,
+        uint256 amountOut
+    );
+    event OwnerNonceRevoked(address indexed owner, uint256 indexed nonce);
 
     modifier onlyIssuer() { if (msg.sender != issuer) revert NotIssuer(); _; }
     modifier onlyCoordinator() { if (msg.sender != coordinator) revert NotCoordinator(); _; }
@@ -108,6 +155,83 @@ contract OkrwConversionPool {
     function getOutboundStatus(bytes32 conversionId) external view returns (bool isSettled, address recipient, uint256 amount) {
         OutboundSettlement memory s = outboundSettlements[conversionId];
         return (s.isSettled, s.recipient, s.amount);
+    }
+
+    // ---- outbound with EIP-712 owner approval (App2App Protocol v1) ----
+    /// @notice Computed per call, so it stays correct if the chain id changes after a fork.
+    function domainSeparatorForPartner(bytes32 partnerIdHash) public view returns (bytes32) {
+        return keccak256(
+            abi.encode(
+                EIP712_DOMAIN_TYPEHASH, DOMAIN_NAME_HASH, DOMAIN_VERSION_HASH, block.chainid, address(this), partnerIdHash
+            )
+        );
+    }
+
+    /// @dev All members are static, so encoding the struct inline equals encoding its 12 fields in order.
+    function hashOwnerApproval(OwnerApprovalData calldata approval) public pure returns (bytes32) {
+        return keccak256(abi.encode(OWNER_APPROVAL_TYPEHASH, approval));
+    }
+
+    function ownerApprovalDigest(OwnerApprovalData calldata approval) public view returns (bytes32) {
+        return keccak256(
+            abi.encodePacked("\x19\x01", domainSeparatorForPartner(approval.partnerIdHash), hashOwnerApproval(approval))
+        );
+    }
+
+    /// @notice Checks the signature only: malformed or mismatched signatures return false rather than revert.
+    ///         Deadline, nonce, direction, amount and liquidity are enforced at settlement.
+    function verifyOwnerApproval(OwnerApprovalData calldata approval, bytes calldata signature) public view returns (bool) {
+        return _checkSignature(approval, signature) == SignatureStatus.Ok;
+    }
+
+    /// @notice Lets an owner invalidate any unsettled approval carrying `nonce`. Works while paused.
+    function revokeNonce(uint256 nonce) external {
+        usedOwnerNonces[msg.sender][nonce] = true;
+        emit OwnerNonceRevoked(msg.sender, nonce);
+    }
+
+    /// @notice Like `settle`, but the recipient and amount must be signed by the owner. Shares conversion ids with `settle`.
+    function settleOutboundWithOwnerApproval(OwnerApprovalData calldata approval, bytes calldata signature)
+        external nonReentrant whenNotPaused onlyCoordinator
+    {
+        if (approval.direction != 0) revert InvalidDirection(approval.direction);
+        if (block.timestamp > approval.deadline) revert ApprovalExpired(approval.deadline, block.timestamp);
+        if (usedOwnerNonces[approval.owner][approval.nonce]) revert NonceAlreadyUsed(approval.owner, approval.nonce);
+        if (approval.owner == address(0) || approval.recipient == address(0)) revert ZeroAddress();
+        if (approval.amountOut == 0) revert ZeroAmount();
+        if (approval.amountOut > maxPerTx) revert ExceedsPerTxCap(approval.amountOut, maxPerTx);
+        if (outboundSettlements[approval.conversionId].isSettled) revert DuplicateConversion(approval.conversionId);
+        uint256 avail = availablePoolBalance();
+        if (approval.amountOut > avail) revert InsufficientLiquidity(avail, approval.amountOut);
+
+        SignatureStatus status = _checkSignature(approval, signature);
+        if (status == SignatureStatus.BadLength) revert InvalidSignatureLength();
+        if (status == SignatureStatus.BadS) revert InvalidSignatureS();
+        if (status == SignatureStatus.BadV) revert InvalidSignatureV();
+        if (status != SignatureStatus.Ok) revert InvalidSignature();
+
+        usedOwnerNonces[approval.owner][approval.nonce] = true;
+        outboundSettlements[approval.conversionId] = OutboundSettlement(true, approval.recipient, approval.amountOut);
+        emit Settled(approval.conversionId, approval.recipient, approval.amountOut);
+        emit OwnerApprovalSettled(
+            approval.conversionId, approval.owner, approval.partnerIdHash, approval.nonce, approval.recipient, approval.amountOut
+        );
+        _send(payable(approval.recipient), approval.amountOut);
+    }
+
+    function _checkSignature(OwnerApprovalData calldata approval, bytes calldata signature)
+        private view returns (SignatureStatus)
+    {
+        if (signature.length != 65) return SignatureStatus.BadLength;
+        bytes32 r = bytes32(signature[0:32]);
+        bytes32 s = bytes32(signature[32:64]);
+        uint8 v = uint8(signature[64]);
+        if (uint256(s) > SECP256K1N_HALF) return SignatureStatus.BadS;
+        if (v != 27 && v != 28) return SignatureStatus.BadV;
+        address signer = ecrecover(ownerApprovalDigest(approval), v, r, s);
+        // ecrecover returns address(0) on failure, which must never match a zero owner.
+        if (signer == address(0) || signer != approval.owner) return SignatureStatus.BadSigner;
+        return SignatureStatus.Ok;
     }
 
     // ---- inbound: user -> escrow -> pool | refund ----

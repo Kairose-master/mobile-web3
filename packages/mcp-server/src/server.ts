@@ -21,6 +21,13 @@ export interface MobileWeb3McpServerDeps {
 export const MCP_TOOL_NAMES = ["list_apps", "get_balance", "get_outbound_quote", "get_inbound_quote", "request_outbound_conversion", "request_inbound_conversion", "reconcile_conversion"] as const;
 export const APPS_RESOURCE_URI = "mobile-web3://apps";
 
+/** App2App protocol version. Unrelated to the MCP protocol version negotiated during initialize. */
+export const APP2APP_PROTOCOL_VERSION = "1.0";
+export const APP2APP_SPEC_URL = "https://github.com/Kairose-master/mobile-web3/blob/main/docs/spec/v1/SPEC.md";
+export const MCP_SERVER_DESCRIPTION =
+  `Owner-approved App2App conversions (local prototype). References Mobile-Web3 App2App Protocol protocolVersion ${APP2APP_PROTOCOL_VERSION}: ${APP2APP_SPEC_URL}. ` +
+  "Holds only the owner's public key and cannot approve conversions.";
+
 const ADDR = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
 const UINT = z.string().regex(/^[0-9]+$/, "decimal integer string");
 const TOKEN = z.record(z.string(), z.unknown());
@@ -58,7 +65,10 @@ export function createMobileWeb3McpServer(deps: MobileWeb3McpServerDeps): McpSer
   const { coordinator } = deps;
   const now = deps.now ?? (() => Date.now());
   const trusted = deps.trustedApprovalPublicKeyPem === undefined ? undefined : parseOwnerPublicKey(deps.trustedApprovalPublicKeyPem);
-  const server = new McpServer({ name: deps.name ?? "mobile-web3", version: deps.version ?? "0.1.0" });
+  const server = new McpServer({
+    name: deps.name ?? "mobile-web3", version: deps.version ?? "0.1.0",
+    description: MCP_SERVER_DESCRIPTION, websiteUrl: APP2APP_SPEC_URL,
+  });
   const app = (id: string) => coordinator.getApp(id);
 
   /** Rejects self-approval and untrusted issuers before the coordinator is touched. */

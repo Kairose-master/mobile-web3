@@ -1,0 +1,52 @@
+{
+  "name": "@mobile-web3/conformance",
+  "version": "0.1.0",
+  "description": "Conformance test suite, signed test vectors and reference partner server for the Mobile-Web3 App2App Protocol v1",
+  "keywords": [
+    "mobile-web3",
+    "app2app",
+    "conformance",
+    "test-vectors",
+    "eip-712",
+    "ai-agents"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kairose-master/mobile-web3.git",
+    "directory": "packages/conformance"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "mobile-web3-conformance": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "conformance": "node ./dist/cli.js"
+  },
+  "dependencies": {
+    "@mobile-web3/protocol": "workspace:*",
+    "viem": "^2.58.15"
+  }
+}
