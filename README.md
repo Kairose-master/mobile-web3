@@ -14,6 +14,8 @@ This is an independent prototype with fictional partner apps and no real funds. 
 
 <sub>Two native apps on the iOS Simulator. The owner rejects the first request, then approves the second with an EIP-712 signature created in MW3 Wallet. It settles on local Anvil, and reusing the approval is refused with `NonceAlreadyUsed`. The agent is scripted, not an LLM; the key is for demo use, and no real funds are involved. [Run the iOS demo](./examples/ios/).</sub>
 
+https://github.com/user-attachments/assets/67c790c2-739d-42e3-81fa-7a9a14cc2c5c
+
 ## 60-second quickstart
 
 Requires Node.js `>= 22.13` (for `node:sqlite`) and pnpm `>= 10`. This quickstart runs the command-line simulation and does not need Foundry.

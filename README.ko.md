@@ -14,6 +14,8 @@ AI 에이전트는 앱 포인트와 원화 스테이블코인 간 전환을 요�
 
 <sub>iOS 시뮬레이터에서 네이티브 앱 두 개를 실행한 화면입니다. 소유자는 첫 요청을 거절하고, 두 번째 요청은 MW3 Wallet 안에서 만든 EIP-712 서명으로 승인합니다. 전환은 로컬 Anvil에서 정산되며, 같은 승인을 다시 쓰면 `NonceAlreadyUsed`로 거부됩니다. 에이전트는 LLM이 아니라 정해진 동작을 실행하는 스크립트이고, 데모용 키를 사용하며 실제 자금은 오가지 않습니다. [iOS 데모 실행하기](./examples/ios/)</sub>
 
+https://github.com/user-attachments/assets/4f2047bf-513a-49bb-b66f-fce05da98f7c
+
 ## 60초 만에 시작하기
 
 Node.js `>= 22.13`(`node:sqlite` 사용)과 pnpm `>= 10`이 필요합니다. 여기서는 CLI 시뮬레이션을 실행하므로 Foundry가 필요 없습니다.
