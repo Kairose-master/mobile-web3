@@ -2,16 +2,19 @@
 # Builds MW3Wallet.app for the iOS Simulator.
 # With a simulator UDID as the first argument, also installs it there.
 set -euo pipefail
-export PATH="$HOME/.local/node/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 cd "$(dirname "$0")"
 
-OUT=/tmp/mobile-web3-ios-build/AppB
+OUT="${MW3_BUILD_ROOT:-${TMPDIR:-/tmp}/mobile-web3-ios-build}/AppB"
 APP="$OUT/MW3Wallet.app"
 rm -rf "$APP"
 mkdir -p "$APP"
 
-node signer/bundle.mjs "$APP/signer.js" THIRD_PARTY_LICENSES.txt
-cp Info.plist THIRD_PARTY_LICENSES.txt "$APP/"
+# With MW3_BUILD_ROOT set, the build does not write to the repository.
+LICENSES="$PWD/THIRD_PARTY_LICENSES.txt"
+[[ -z "${MW3_BUILD_ROOT:-}" ]] || LICENSES="$APP/THIRD_PARTY_LICENSES.txt"
+node signer/bundle.mjs "$APP/signer.js" "$LICENSES"
+[[ "$LICENSES" = "$APP/"* ]] || cp "$LICENSES" "$APP/"
+cp Info.plist "$APP/"
 printf 'APPL????' > "$APP/PkgInfo"
 
 # The Simulator reads entitlements from this section; Keychain access needs them.
