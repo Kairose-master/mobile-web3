@@ -38,14 +38,16 @@ The tests also cover an approval forged with the agent's key, which the partner 
 
 ## Maroo testnet run
 
-`pnpm demo:meshkit:maroo` (or `bash examples/meshkit/run.sh --maroo`) replaces the example partner with [`scripts/maroo-testnet/partner-testnet.ts`](../../scripts/maroo-testnet/partner-testnet.ts), on a free loopback port. That partner pays 1,000 points out as 10 tOKRW from the pool [`0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732) on chain 4100101. It needs the pool coordinator's key in `~/.mobile-web3/maroo-testnet.env`, and every run spends testnet tOKRW.
+`pnpm demo:meshkit:maroo` (or `bash examples/meshkit/run.sh --maroo`) replaces the example partner with [`scripts/maroo-testnet/partner-testnet.ts`](../../scripts/maroo-testnet/partner-testnet.ts), on a free loopback port. That partner pays 1,000 points out as 10 tOKRW from the pool [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF) on chain 4100101. It needs the pool coordinator's key in `~/.mobile-web3/maroo-testnet.env`, and every run spends testnet tOKRW.
+
+> **Fund the pool first.** Each run pays out 10 tOKRW. This pool held 0.8 tOKRW after its test run on 2026-12-30, so a run fails until the issuer adds more. This demo has not been run on this pool.
 
 The flow differs from the table above in two places:
 
 - **Step c.** Settlement runs in the background, so `convert` returns `pending` with state `APPROVED`. The agent then polls `mobileweb3.status` for up to 180 seconds. It reports success only for a verified partner receipt that says `SETTLED` and has a transaction hash.
 - **Step h.** The agent submits the settled conversion again with the same idempotency key. The partner returns its **original response** (same receipt ID, state `APPROVED` as first accepted) and sends no second transaction. `run.sh` checks that the partner settled exactly once. With a new idempotency key, the partner refuses with `MW3_NONCE_REPLAY` (step e).
 
-Result of a run on 2026-12-30:
+Both recorded runs below, from 2026-12-30, used the [old contract](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), which includes the unsigned `settle` and is [retired](../../docs/deployments/maroo-testnet.md#old-contract-retired). First run:
 
 | | |
 | :--- | :--- |

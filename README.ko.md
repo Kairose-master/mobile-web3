@@ -16,6 +16,29 @@ AI 에이전트는 앱 포인트와 원화 스테이블코인 간 전환을 요�
 
 https://github.com/user-attachments/assets/4f2047bf-513a-49bb-b66f-fce05da98f7c
 
+## 30초로 보는 동작 방식
+
+```mermaid
+flowchart TD
+  request["에이전트가 전환 요청"] --> quote["파트너가<br/>정확한 견적 제공"]
+  quote --> owner("소유자가 견적 확인")
+  owner -->|"EIP-712 서명"| checks("파트너와<br/>컨트랙트 검증")
+  owner -->|"거절"| rejected["거절:<br/>서명도 지급도 없음"]
+  checks -->|"모두 통과"| settled["정산: 서명된<br/>수신자에게 지급"]
+  checks -->|"변경, 재사용, 만료"| refused["거부: 지급 없음"]
+```
+
+### 에이전트가 절대 할 수 없는 일
+
+현재 [`OkrwConversionPool`](./contracts/src/OkrwConversionPool.sol)에서 정산하는 아웃바운드 전환(포인트 → OKRW)에 적용됩니다.
+
+- **소유자의 EIP-712 서명 없이 정산하기.** 풀에는 서명 없이 외부로 지급하는 함수가 없습니다.
+- **소유자가 이미 서명한 승인을 바꾸기.** 서명이 금액, 수신자, 만료 시각을 모두 포함하므로 하나라도 바꾸면 무효가 됩니다.
+- **승인을 재사용하기.** 소유자 nonce와 전환 ID는 각각 한 번만 정산됩니다.
+- **프로토콜을 통해 소유자의 개인 키를 얻기.** 에이전트는 완성된 서명만 받습니다. 개인 키는 에이전트의 셸이나 파일 접근 권한이 닿지 않는 곳에 두세요.
+
+컨트랙트에는 소유자 등록부가 없습니다. 승인에 적힌 소유자가 서명했는지만 확인하며, 올바른 소유자가 유효한 견적에 서명한 승인만 제출하는 일은 코디네이터에게 맡깁니다. 따라서 에이전트에 코디네이터 키를 주면 안 됩니다. [보안 모델](./docs/spec/v1/SECURITY.md#compromised-relayer-or-coordinator)(영어)을 참고하세요.
+
 ## 60초 만에 시작하기
 
 Node.js `>= 22.13`(`node:sqlite` 사용)과 pnpm `>= 10`이 필요합니다. 여기서는 CLI 시뮬레이션을 실행하므로 Foundry가 필요 없습니다.
@@ -59,7 +82,8 @@ pnpm conformance -- --self-test
 
 **현재 성숙도: 프로토타입이며 상용 환경에 쓸 수 없습니다**
 
-- **정산은 로컬 체인과 Maroo 테스트넷에서만 실행했습니다.** `OkrwConversionPool`은 [Maroo 테스트넷에 배포되어 소스 검증까지 마쳤으며](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), 그곳에서 E2E 실행과 레벨 1 적합성 검사를 통과했습니다. [배포 기록](./docs/deployments/maroo-testnet.md)을 참고하세요. iOS 앱 두 개 사이의 정산도 이 테스트넷에서 메인테이너가 확인했습니다([트랜잭션](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d)). `pnpm demo:ios`는 항상 로컬 Anvil을 사용합니다. LLM 에이전트 iOS 앱용 서버인 `pnpm demo:llm-agent`는 `--network anvil`을 지정하지 않으면 Maroo 테스트넷을 사용합니다. [실행 방법과 지갑 조건](./examples/ios/README.ko.md#maroo-테스트넷에서-실행하기)을 참고하세요.
+- **정산은 로컬 체인과 Maroo 테스트넷에서만 실행했습니다.** 현재 풀은 Maroo 테스트넷에 배포하고 소스 검증까지 마친 [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF)입니다. 이 풀에서 소유자가 승인한 정산과 재사용 거부를 확인했습니다. 레벨 1 적합성 검사와 메인테이너가 확인한 iOS 앱 두 개 사이의 정산([트랜잭션 `0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), 블록 22394)은 [이전 컨트랙트](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732)에서 실행한 과거 기록입니다. 이전 컨트랙트는 구버전(서명 없는 settle 포함, 폐기)이며, 두 실행 모두 현재 풀에서는 다시 하지 않았습니다. [배포 기록](./docs/deployments/maroo-testnet.md)을 참고하세요.
+- **두 iOS 데모는 기본 네트워크가 다릅니다.** `pnpm demo:ios`는 항상 로컬 Anvil을 사용합니다. LLM 에이전트 iOS 앱용 서버인 `pnpm demo:llm-agent`는 `--network anvil`을 지정하지 않으면 Maroo 테스트넷을 사용합니다. Maroo에서 실행하려면 지갑 소스 한 줄 수정, 코디네이터 키, 풀의 충분한 tOKRW 잔액도 필요합니다. [Maroo 테스트넷에서 실행하기](./examples/ios/README.ko.md#maroo-테스트넷에서-실행하기)를 참고하세요.
 - **기존 패키지는 v1 이전에 만들어졌습니다.** 기존 패키지는 Ed25519로 승인에 서명하지만 v1은 EIP-712 승인을 정의합니다. [패키지 대응 관계](./docs/architecture.ko.md#13-app2app-protocol-v1-대응-관계)를 참고하세요.
 - **x402 v2는 데모입니다.** 네이티브 결제 흐름은 소유자 승인과 별개이며 x402 명세 전체를 구현하지 않습니다.
 - **ERC-8004는 선택 사항입니다.** [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004)는 이더리움 표준 초안(draft)이며, 이 프로토콜은 여기에 의존하지 않습니다.
@@ -145,7 +169,7 @@ x402 결제는 소유자 승인을 거치지 **않습니다.** 클라이언트�
 | :--- | :--- |
 | **로컬 시뮬레이션** | 파트너 앱, 잔액, 기본 제공 MCP 서버, CLI 데모. 모두 메모리에서 실행 |
 | **로컬 Anvil** | 온체인 풀 정산, 에스크로, x402 E2E, 스크립트 방식의 [iOS 데모](./examples/ios/README.ko.md)(`pnpm demo:ios`). Anvil의 공개 개발용 키와 iOS 지갑에서 생성한 데모용 소유자 키 사용 |
-| **Maroo 테스트넷** | 2026-12-30에 배포하고 소스를 검증한 [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732). E2E 실행, 레벨 1 적합성 검사, 메인테이너가 확인한 iOS 앱 두 개 사이의 전환을 이 컨트랙트에서 정산([배포 기록](./docs/deployments/maroo-testnet.md)). 네이티브 잔액과 ERC-8004 레지스트리의 **읽기 전용** 조회는 같은 날 리셋 전에 실행 |
+| **Maroo 테스트넷** | 2026-12-30에 배포하고 소스를 검증한 [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF). 소유자가 승인한 정산 1건과 재사용 거부 1건을 실행. 레벨 1 적합성 검사와 iOS 앱 두 개 사이의 정산은 폐기한 이전 컨트랙트에서 실행([배포 기록](./docs/deployments/maroo-testnet.md)). 네이티브 잔액과 ERC-8004 레지스트리의 **읽기 전용** 조회는 같은 날 리셋 전에 실행 |
 | **화면 제어** | 데모는 모의 드라이버, 드라이버 테스트는 주입한 클라이언트 사용. **실제 기기에서는 미검증** |
 
 ### 한계

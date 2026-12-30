@@ -312,7 +312,7 @@ This layer does not check that the approval matches the quote or is unused. The 
 | Environment | Coverage |
 | :--- | :--- |
 | Anvil (local EVM) | Pool settlement, escrow release and refund, coordinator conversions, and x402 from the 402 response to the paid response |
-| Maroo testnet | [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732) deployed and source-verified on chain ID `4100101`. Owner-approved outbound settlement, replay refusal and level 1 conformance ran there; see the [deployment record](./deployments/maroo-testnet.md). Escrow, inbound conversions and x402 have not run there. Read-only checks of balance and ERC-8004 registry code ran before the 2026-12-30 reset |
+| Maroo testnet | [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF) deployed and source-verified on chain ID `4100101`. Owner-approved outbound settlement and replay refusal ran there. Level 1 conformance ran only on the old, retired contract; see the [deployment record](./deployments/maroo-testnet.md). Escrow, inbound conversions and x402 have not run on Maroo testnet. Read-only checks of balance and ERC-8004 registry code ran before the 2026-12-30 reset |
 | In memory | Partner apps, ledgers, the MCP runtime and the mock phone |
 
 The Anvil tests are skipped if `anvil` or the compiled contract artifacts are missing.

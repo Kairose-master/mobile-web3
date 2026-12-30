@@ -140,7 +140,7 @@ final class AgentModel: ObservableObject {
     @Published var owner: String?
     @Published var modelName: String = "qwen2.5:3b"
     @Published var networkLabel: String = "Maroo Testnet · chain 4100101"
-    @Published var contract: String = "0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732"
+    @Published var contract: String = "0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF"
     @Published var maxPoints: Int = 5000
     @Published var pendingApproval: PendingApproval?
 

@@ -53,7 +53,7 @@ python="$here/.venv/bin/python"
 if $maroo; then
   # Port 0 picks a free port. The script's default, 8788, may belong to another partner.
   # The pool is the one that owner_sign.ts pins; approvals for any other are refused.
-  MAROO_CONVERSION_POOL_ADDRESS=0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732 \
+  MAROO_CONVERSION_POOL_ADDRESS=0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF \
     node --import tsx scripts/maroo-testnet/partner-testnet.ts --port 0 >"$logs/partner" 2>&1 &
   partner_pid=$!
   pids+=("$partner_pid")

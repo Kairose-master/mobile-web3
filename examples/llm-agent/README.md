@@ -2,7 +2,7 @@
 
 This example replaces the scripted agent button in the iOS demo with a **real LLM agent** using OpenAI-compatible tool calling, enforcing hard policy and protocol guardrails before any on-chain settlement.
 
-> **Testnet only · Unaudited**: The deployed Maroo Testnet pool (`0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732`, chain `4100101`) is for testing only and has not received an external security audit. Never use real funds or production keys.
+> **Testnet only · Unaudited**: The default Maroo Testnet pool (`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`, chain `4100101`) is for testing only and has not received an external security audit. Never use real funds or production keys.
 
 ## Why `qwen2.5:3b` (Ollama) by default?
 
@@ -23,7 +23,7 @@ This example replaces the scripted agent button in the iOS demo with a **real LL
 
 ## Quick Start
 
-The default network is Maroo Testnet; pass `--network anvil` for a local chain. MW3 Wallet in this repository refuses to sign for Maroo until its chain check is changed. See [Run on Maroo testnet](../ios/README.md#run-on-maroo-testnet).
+The default network is Maroo Testnet; pass `--network anvil` for a local chain. MW3 Wallet in this repository refuses to sign for Maroo until its chain check is changed. See [Run on Maroo testnet](../ios/README.md#run-on-maroo-testnet) for that change, the pool balance you need and how the pool address is chosen.
 
 ```bash
 # 1. Start Ollama with qwen2.5:3b (Apache-2.0)
@@ -35,7 +35,8 @@ pnpm install && pnpm build
 # 3. Start the LLM agent server (Maroo Testnet or local Anvil)
 pnpm demo:llm-agent --network anvil
 # or on Maroo Testnet (requires ~/.mobile-web3/maroo-testnet.env, chmod 600):
-pnpm demo:llm-agent --network maroo
+MAROO_CONVERSION_POOL_ADDRESS=0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF \
+  pnpm demo:llm-agent --network maroo
 
 # 4. Build & install the iOS SwiftUI apps on a booted simulator
 examples/llm-agent/ios/build.sh <SIMULATOR_UDID>

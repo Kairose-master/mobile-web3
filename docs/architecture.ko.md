@@ -194,7 +194,7 @@ MCP 호스트 ──stdio──▶ createMobileWeb3McpServer
 ## 11. 실행 계층 요약
 
 - **Anvil(로컬 EVM)**: `OkrwConversionPool` 배포, 소유자 서명 정산, 에스크로 입금·해제·환불, 코디네이터 E2E(`packages/demo/src/__tests__/coordinator-anvil-e2e.test.ts`), x402 네이티브 E2E(`packages/web3-settlement/src/__tests__/x402-anvil-e2e.test.ts`)를 실제로 실행합니다(`contracts/out` 아티팩트 필요).
-- **Maroo 테스트넷**: 체인 ID `4100101`에 [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732)을 배포하고 소스를 검증했습니다. 소유자가 승인한 아웃바운드 정산, 재사용 거부, 레벨 1 적합성 검사를 실행했습니다([배포 기록](./deployments/maroo-testnet.md)). 에스크로, 인바운드 전환, x402는 이 테스트넷에서 실행하지 않았습니다. `eth_getBalance`와 IAgent → ERC-8004 레지스트리 바이트코드의 읽기 전용 확인은 2026-12-30 리셋 전에 실행했습니다.
+- **Maroo 테스트넷**: 체인 ID `4100101`에 [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF)을 배포하고 소스를 검증했습니다. 소유자가 승인한 아웃바운드 정산과 재사용 거부를 실행했습니다. 레벨 1 적합성 검사는 이전 컨트랙트, 즉 구버전(서명 없는 settle 포함, 폐기)에서만 실행했습니다([배포 기록](./deployments/maroo-testnet.md)). 에스크로, 인바운드 전환, x402는 이 테스트넷에서 실행하지 않았습니다. `eth_getBalance`와 IAgent → ERC-8004 레지스트리 바이트코드의 읽기 전용 확인은 2026-12-30 리셋 전에 실행했습니다.
 - **시뮬레이션**: 가상 앱, 인메모리 원장, Maroo 로컬 시뮬레이터, 모의 폰 드라이버, MCP 서버 로컬 런타임을 사용합니다.
 
 ## 12. 범위 밖 / 향후 과제

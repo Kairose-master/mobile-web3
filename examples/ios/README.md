@@ -71,37 +71,45 @@ On success, failure or Ctrl+C, the command stops the server, Anvil, the UI test 
 
 `pnpm demo:ios` and `server/run.ts` always start Anvil. The Maroo path is the [LLM agent demo](../llm-agent/README.md). Its server serves the same `/demo` API on port 8788, and its chat app replaces MW3 Partner.
 
-> **The wallet needs a source change first.** MW3 Wallet in this repository signs only for chain `31337` and refuses a Maroo request with "This demo wallet signs only for local chain 31337." The check is `QuoteView.localChainId` in [`AppB/Sources/Protocol.swift`](./AppB/Sources/Protocol.swift), and no option or environment variable changes it. A Maroo run needs a wallet build that accepts chain `4100101`. Keep the check pinned to the chain you intend to use; do not remove it.
+> **The wallet needs a source change first.** MW3 Wallet in this repository signs only for chain `31337` and refuses a Maroo request with "This demo wallet signs only for local chain 31337." No option or environment variable changes this. For a Maroo run, change `static let localChainId = 31337` to `4100101` in [`AppB/Sources/Protocol.swift`](./AppB/Sources/Protocol.swift) and rebuild. That build no longer signs for Anvil, and its on-screen text still says "local chain", so revert the change afterwards. Do not remove the check.
 
 You also need:
 
 - [Ollama](https://ollama.com) with `qwen2.5:3b`, or another OpenAI-compatible endpoint
 - `~/.mobile-web3/maroo-testnet.env` with mode `600`, containing `MAROO_COORDINATOR_ADDRESS` and `MAROO_COORDINATOR_PRIVATE_KEY`. The account must be the pool's coordinator and hold tOKRW for gas
-- To use your own pool, `MAROO_CONVERSION_POOL_ADDRESS`. Otherwise the server uses the local record from `pnpm maroo:deploy`, then the [recorded deployment](../../docs/deployments/maroo-testnet.md)
+- Enough tOKRW in the pool. The default pool, [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF), held 0.8 tOKRW after its test run on 2026-12-30, so check its balance first
+
+The server picks the pool in this order: `MAROO_CONVERSION_POOL_ADDRESS`, from the shell or the env file; the local record from `pnpm maroo:deploy`; then the default pool above. An older setting can still select the [retired contract](../../docs/deployments/maroo-testnet.md#old-contract-retired), so the command below sets the address explicitly.
 
 Stop any other demo that uses port 8788, then run:
 
 ```bash
 ollama pull qwen2.5:3b
 pnpm install && pnpm build
-pnpm demo:llm-agent --network maroo
+MAROO_CONVERSION_POOL_ADDRESS=0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF \
+  pnpm demo:llm-agent --network maroo
 ```
 
-In a second terminal, with a simulator booted:
+Check that the server prints `contract=0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`.
+
+In a second terminal, choose an iOS 17 or later simulator and install both apps:
 
 ```bash
+xcrun simctl list devices available
+xcrun simctl boot <SIMULATOR_UDID>            # skip if it is already booted
+open -a Simulator
 examples/llm-agent/ios/build.sh <SIMULATOR_UDID>
 examples/ios/AppB/build.sh <SIMULATOR_UDID>   # after the wallet change above
 ```
 
-Open MW3 Wallet first so that it registers its address, then **MW3 AI Agent**. Ask for a small conversion, such as 40 points to 2 tOKRW, and approve it in the wallet. Every approval sends a real testnet transaction, and the pool's `maxPerTx` and available balance apply.
+Open MW3 Wallet first so that it registers its address, then **MW3 AI Agent**. Ask for a small conversion, such as 10 points to 0.5 tOKRW, and approve it in the wallet. Every approval sends a real testnet transaction, and the pool's `maxPerTx` and available balance apply.
 
 | Command | Default network | Other network |
 | --- | --- | --- |
 | `pnpm demo:ios` | Local Anvil | None |
 | `pnpm demo:llm-agent` | Maroo testnet | `--network anvil` or `MW3_NETWORK=anvil` |
 
-The maintainer confirmed a settlement between two iOS apps on Maroo testnet: [`0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), block 22394. See the [deployment record](../../docs/deployments/maroo-testnet.md#ios-app-to-app-settlement).
+**Historical result, old contract.** The maintainer confirmed a settlement between two iOS apps on Maroo testnet: [`0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), block 22394. It converted 40 points to 2 tOKRW on the [old contract](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), which includes the unsigned `settle` and is retired. No iOS run is recorded on the current pool. See the [deployment record](../../docs/deployments/maroo-testnet.md#ios-app-to-app-settlement-old-contract).
 
 ## Troubleshooting
 
