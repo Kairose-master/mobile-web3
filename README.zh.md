@@ -30,14 +30,14 @@ flowchart TD
 
 ### 智能体绝不能做什么
 
-对于由当前 [`OkrwConversionPool`](./contracts/src/OkrwConversionPool.sol) 结算的出金兑换（积分换成 OKRW）：
+对于由[本仓库中的 `OkrwConversionPool` 实现](./contracts/src/OkrwConversionPool.sol)结算的出金兑换（积分换成 OKRW）：
 
-- **在没有所有者 EIP-712 签名的情况下结算。** 资金池没有无需签名即可对外付款的函数。
+- **未经已为该合作方注册的所有者作出有效 EIP-712 批准就进行结算。** 即使签名有效，资金池也会在链上拒绝未注册的所有者。资金池既支持 65 字节的 EOA 签名，也支持已部署智能钱包的 ERC-1271 签名。
 - **更改所有者已经签署的批准。** 签名涵盖数额、收款人和到期时间，任何更改都会使其失效。
 - **重复使用批准。** 每个所有者 nonce 和每个兑换 ID 最多只能结算一次。
 - **通过协议获取所有者的私钥。** 智能体只会收到生成后的签名。请将密钥保存在智能体无法通过 shell 或文件访问权限触及的位置。
 
-合约不维护所有者名册：它只检查批准是否由其中指定的所有者签署，并信任协调器仅为有效报价提交正确所有者的批准。因此，智能体不得持有协调器密钥。参见[安全模型](./docs/spec/v1/SECURITY.md#compromised-relayer-or-coordinator)。
+只有发行方或合作方指定的注册管理员才能为该合作方注册所有者。请将他们的密钥与协调器密钥分开保管，也不要让智能体接触协调器密钥。资金池不验证链下积分余额，也不会将 `quoteHash` 与合作方账本核对。ERC-6492 仅在链下验证：提交 ERC-1271 签名之前，须先在结算链上部署尚未部署的（counterfactual）钱包。参见[安全模型](./docs/spec/v1/SECURITY.md#compromised-relayer-or-coordinator)。
 
 ## 60 秒快速上手
 
@@ -82,7 +82,7 @@ pnpm conformance -- --self-test
 
 **当前成熟度：原型，尚不能用于生产环境**
 
-- **结算只在本地链和 Maroo 测试网上运行过。** 当前资金池地址为 [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF)，已在 Maroo 测试网部署并验证源代码。在该资金池上完成过一次经所有者批准的结算，也拒绝过一次重放。一级符合性测试和维护者确认的两个 iOS 应用之间的结算（[交易 `0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d)，区块 22394）均为历史记录：它们使用的是已退役的[旧合约](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732)，其中的 `settle` 无需签名。这两项都未在当前资金池上重跑。参见[部署记录](./docs/deployments/maroo-testnet.md)。
+- **结算只在本地链和 Maroo 测试网上运行过。** 当前资金池地址为 [`0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd`](https://explorer-testnet.maroo.io/address/0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd)，已在 Maroo 测试网部署并验证源代码。在该资金池上完成过一次经所有者批准的结算，拒绝过一次重放，也拒绝过一次未注册所有者的请求。此前的资金池也在 2026-12-31 通过了一次仅使用脚本的重跑（[交易 `0x66a74487fb471975edbc554e4575010e752540c134e24b305f2a056650434a3b`](https://explorer-testnet.maroo.io/tx/0x66a74487fb471975edbc554e4575010e752540c134e24b305f2a056650434a3b)，区块 74632）；该脚本并未运行 iOS 应用。一级符合性测试和维护者确认的两个 iOS 应用之间的结算（[交易 `0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d)，区块 22394）均为历史记录：它们使用的是已退役的[旧合约](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732)，其中的 `settle` 无需签名。这两项都未在当前资金池上重跑。参见[部署记录](./docs/deployments/maroo-testnet.md)。
 - **两个 iOS 演示默认使用不同网络。** `pnpm demo:ios` 始终使用本地 Anvil。LLM 智能体 iOS 应用的服务器 `pnpm demo:llm-agent` 默认使用 Maroo 测试网，除非传入 `--network anvil`。在 Maroo 上运行还需要以 `MW3_WALLET_NETWORK=maroo` 构建的 MW3 Wallet、协调器密钥，以及资金池中足够的 tOKRW；参见[在 Maroo 测试网上运行](./examples/ios/README.md#run-on-maroo-testnet)。
 - **所有者批准只有一种格式。** SDK、MCP 服务器和 A2A 绑定使用 v1 EIP-712 `OwnerApproval` 封装格式，拒绝旧版 Ed25519 所有者批准。Ed25519 仍用于合作方回执签名和 A2A/MeshKit 传输，但不用于所有者批准。参见[软件包映射](./docs/architecture.md#12-app2app-protocol-v1-mapping)。
 - **x402 v2 仅用于演示。** 原生币支付流程独立于所有者批准，未完整实现 x402 规范。
@@ -169,7 +169,7 @@ x402 支付**不经过**所有者批准。客户端会从你提供的钱包付�
 | :--- | :--- |
 | **本地模拟** | 合作方应用、余额、随附的 MCP 服务器和命令行演示。全部在内存中运行 |
 | **本地 Anvil** | 链上资金池结算、托管、x402 端到端流程，以及脚本驱动的 [iOS 演示](./examples/ios/)（`pnpm demo:ios`）。使用 Anvil 公开的开发密钥，以及在 iOS 钱包中生成的演示用所有者密钥 |
-| **Maroo 测试网** | [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF) 于 2026-12-30 部署并验证源代码，完成过一次经所有者批准的结算，并拒绝过一次重放。一级符合性测试和两个 iOS 应用之间的结算使用了已退役的旧合约；参见[部署记录](./docs/deployments/maroo-testnet.md)。当天重置前，曾对原生币余额和 ERC-8004 注册表执行**只读**检查 |
+| **Maroo 测试网** | [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd) 于 2026-12-31（KST）部署并验证源代码，完成过一次经所有者批准的结算，并拒绝过一次重放。一级符合性测试和两个 iOS 应用之间的结算使用了已退役的旧合约；参见[部署记录](./docs/deployments/maroo-testnet.md)。2026-12-30 重置前，曾对原生币余额和 ERC-8004 注册表执行**只读**检查 |
 | **手机控制** | 演示使用模拟驱动，驱动测试使用注入的客户端。**未在真机上测试** |
 
 ### 已知限制
