@@ -18,8 +18,10 @@ function navigation(ko: boolean) {
   const prefix = ko ? '/ko/' : '/'
   const guides = pages.map(([path, en, kr]) => ({ text: ko ? kr : en, link: prefix + path }))
   const api = { text: ko ? 'API 레퍼런스 (영어)' : 'API reference', link: '/api/' }
+  // The book is static HTML, not a VitePress route.
+  const book = { text: ko ? '웹북' : 'Book (Korean)', link: '/book/', target: '_self' }
   return {
-    nav: [guides[0], guides[2], api],
+    nav: [guides[0], guides[2], api, book],
     sidebar: [
       { text: ko ? '시작하기' : 'Get started', items: guides.slice(0, 4) },
       { text: ko ? '연동 가이드' : 'Integration guides', items: guides.slice(4) },

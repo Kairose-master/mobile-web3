@@ -1,3 +1,7 @@
+<script setup>
+import { withBase } from 'vitepress'
+</script>
+
 # mobile-web3
 
 **에이전트는 전환을 요청하고, 승인은 소유자만 합니다.**
@@ -26,3 +30,4 @@ mobile-web3는 가상 파트너 앱의 포인트를 원화 스테이블코인 OK
 - [MCP](./mcp.md), [A2A](./a2a.md), [MeshKit](./meshkit.md): 파트너에게 요청을 전달하는 방식.
 - [Maroo 테스트넷](./maroo-testnet.md): 네트워크 설정과 배포 기록.
 - [TypeScript API (영어)](/api/)와 [GitHub 소스](https://github.com/Kairose-master/mobile-web3).
+- <a :href="withBase('/book/')" target="_self">책: 모바일 웹3 아키텍처</a>: 장진우 지음, 한국어 초판.

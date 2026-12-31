@@ -1,3 +1,7 @@
+<script setup>
+import { withBase } from 'vitepress'
+</script>
+
 # mobile-web3
 
 **Agents request conversions. Only owners approve them.**
@@ -26,3 +30,4 @@ This independent Apache-2.0 project is not affiliated with, endorsed by, or spon
 - [MCP](./mcp.md), [A2A](./a2a.md) and [MeshKit](./meshkit.md): different ways to bring a request to the partner.
 - [Maroo testnet](./maroo-testnet.md): network settings and recorded deployments.
 - [TypeScript API](/api/) and [GitHub source](https://github.com/Kairose-master/mobile-web3).
+- <a :href="withBase('/book/')" target="_self">Book (Korean)</a>: 『모바일 웹3 아키텍처』, first Korean edition, by Jinu Jang (장진우).
