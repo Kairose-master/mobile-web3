@@ -44,6 +44,7 @@ final class PartnerModel: ObservableObject {
     }
 
     var busy: Bool { activity != nil }
+    var meshKitEnabled: Bool { transport.meshKitEnabled }
 
     func refresh() async {
         guard !busy else { return }

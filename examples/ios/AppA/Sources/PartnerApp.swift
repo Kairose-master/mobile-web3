@@ -7,8 +7,16 @@ private let muted = Color(red: 0.34, green: 0.39, blue: 0.48)
 
 @main
 struct PartnerApp: App {
+    private static var transport: DemoTransport {
+        #if MW3_MESHKIT
+        let env = ProcessInfo.processInfo.environment
+        if env["MW3_MESHKIT"] == "1" { return MeshDemoTransport(environment: env) }
+        #endif
+        return HTTPTransport()
+    }
+
     @StateObject private var model = PartnerModel(
-        transport: HTTPTransport(), store: .standard,
+        transport: Self.transport, store: .standard,
         open: { url in await UIApplication.shared.open(url) })
     @Environment(\.scenePhase) private var phase
 
@@ -52,6 +60,10 @@ struct PartnerView: View {
                 Text(model.chainId.map { "Local Anvil · chain \(String($0)) · no real funds" }
                      ?? "Local Anvil · no real funds")
                     .font(.system(size: 15)).foregroundStyle(muted)
+                if model.meshKitEnabled {
+                    Text("MeshKit · signed calls").font(.footnote.weight(.semibold)).foregroundStyle(accent)
+                        .accessibilityIdentifier("a.meshkit")
+                }
             }
             Spacer()
             Button { Task { await model.refresh() } } label: {

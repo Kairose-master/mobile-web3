@@ -109,11 +109,13 @@ enum WalletNetwork {
     #if MW3_NETWORK_MAROO
     static let chainId = 4100101
     static let name = "Maroo testnet"
+    static let displayName = "Maroo Testnet"
     static let coin = "tOKRW"
     static let keyNotice = "DEMO KEY - Maroo testnet only"
     #else
     static let chainId = 31337
     static let name = "local"
+    static let displayName = "Local Anvil"
     static let coin = "OKRW"
     static let keyNotice = "DEMO KEY - local testing only"
     #endif

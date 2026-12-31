@@ -94,7 +94,7 @@ struct HomeView: View {
     }
 }
 
-/// Every value here except the partner's name comes from the EIP-712 message or domain being signed.
+/// The amounts and signed fields come from EIP-712; the network name and coin label are fixed by this build.
 struct ApprovalView: View {
     @EnvironmentObject private var model: WalletModel
     let request: WalletModel.Request
@@ -120,7 +120,7 @@ struct ApprovalView: View {
                                 ? "\(message.expiry.formatted(date: .omitted, time: .standard)) (\(secondsLeft / 60)m \(secondsLeft % 60)s left)"
                                 : "Expired", id: "b.deadline")
                             Field("Nonce", message.nonce, mono: true, id: "b.nonce")
-                            Field("Contract on \(WalletNetwork.label)", domain.verifyingContract,
+                            Field("Contract on \(WalletNetwork.displayName)", domain.verifyingContract,
                                   mono: true, id: "b.contract")
                         }
                         Card {

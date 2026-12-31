@@ -4,7 +4,7 @@
 // Every child process leads its own process group. Ctrl+C therefore reaches only this
 // script, which then stops each group in order and waits for it to disappear.
 import { spawn, spawnSync } from "node:child_process";
-import { accessSync, constants, createWriteStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { accessSync, constants, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, join, resolve } from "node:path";
@@ -28,6 +28,7 @@ By default a UI test plays the owner: reject, new quote, approve and settle, rep
 
 Options:
   --manual             Open the simulator and leave the apps to you, until Ctrl+C
+  --meshkit            Use signed MeshKit calls (also: pnpm demo:ios:meshkit)
   --record <file.mp4>  Record the simulator screen (relative to the current directory)
   -h, --help           Show this help
 
@@ -54,10 +55,11 @@ const step = (text) => say(`\n==> ${text}`);
 
 function parseArgs(argv) {
   const args = argv[0] === "--" ? argv.slice(1) : [...argv];
-  const options = { manual: false, record: undefined, help: false };
+  const options = { manual: false, meshkit: false, record: undefined, help: false };
   while (args.length > 0) {
     const arg = args.shift();
     if (arg === "--manual") options.manual = true;
+    else if (arg === "--meshkit") options.meshkit = true;
     else if (arg === "--help" || arg === "-h") options.help = true;
     else if (arg === "--record" || arg.startsWith("--record=")) {
       const value = arg === "--record" ? args.shift() : arg.slice("--record=".length);
@@ -71,7 +73,7 @@ function parseArgs(argv) {
 
 function resolveRecording(file) {
   // pnpm runs scripts from the package root and keeps the caller's directory in INIT_CWD.
-  const caller = process.env.npm_lifecycle_event === "demo:ios" ? process.env.INIT_CWD : undefined;
+  const caller = ["demo:ios", "demo:ios:meshkit"].includes(process.env.npm_lifecycle_event) ? process.env.INIT_CWD : undefined;
   const path = resolve(caller || process.cwd(), file);
   if (extname(path).toLowerCase() !== ".mp4") throw new DemoError(`The recording must be an .mp4 file: ${path}`);
   if (existsSync(path)) throw new DemoError(`${path} already exists. Move it or choose another name.`);
@@ -89,6 +91,11 @@ function resolveRecording(file) {
 const groups = new Set();
 let stopping = false;
 let tempDir;
+let evidence;
+let meshEnvironment;
+const meshLaunchEnv = (prefix) => Object.fromEntries(
+  Object.entries(meshEnvironment ?? {}).map(([name, value]) => [`${prefix}${name}`, value]),
+);
 /** Rejects when something the demo depends on fails, whatever the main flow is waiting for. */
 const broken = Promise.withResolvers();
 broken.promise.catch(() => {});
@@ -143,7 +150,7 @@ function start(label, command, args, { env, cwd = ROOT, onLine, duringCleanup = 
   });
   const proc = { label, child, tail: [], stdout: "", result: undefined };
   groups.add(proc);
-  const log = tempDir && !duringCleanup ? createWriteStream(join(tempDir, "demo.log"), { flags: "a" }) : undefined;
+  const log = tempDir && !duringCleanup ? createWriteStream(join(evidence ?? tempDir, "demo.log"), { flags: "a" }) : undefined;
   log?.on("error", () => {});
   for (const [name, stream] of [["stdout", child.stdout], ["stderr", child.stderr]]) {
     let rest = "";
@@ -366,12 +373,17 @@ async function buildPackagesAndContracts() {
 }
 
 // This demo always settles on Anvil, so ignore any MW3_WALLET_NETWORK in the shell.
-const buildEnv = () => ({ MW3_BUILD_ROOT: tempDir, MW3_SERVER: SERVER, MW3_WALLET_NETWORK: "anvil" });
+const buildEnv = (meshkit = false) => ({
+  MW3_BUILD_ROOT: tempDir,
+  MW3_SERVER: SERVER,
+  MW3_MESHKIT: meshkit ? "1" : "0",
+  MW3_WALLET_NETWORK: "anvil",
+});
 
-async function buildApps(manual) {
+async function buildApps(manual, meshkit) {
   for (const [app, name] of [["AppA", "MW3 Partner"], ["AppB", "MW3 Wallet"]]) {
     say(`Building ${name}`);
-    await run(`Building ${name}`, "bash", [join(IOS, app, "build.sh")], { env: buildEnv(), timeout: 20 * MINUTE });
+    await run(`Building ${name}`, "bash", [join(IOS, app, "build.sh")], { env: buildEnv(meshkit), timeout: 20 * MINUTE });
   }
   if (manual) return;
   say("Building the UI test");
@@ -381,22 +393,24 @@ async function buildApps(manual) {
 // MARK: - Server
 
 /** What the server itself reported. The automatic flow must produce all three. */
-const seen = { rejected: false, settled: undefined, replay: undefined };
+const seen = { rejected: false, settled: undefined, replay: undefined, meshQuotes: 0, meshConversion: undefined };
 let serverReady = false;
 
-async function startServer() {
+async function startServer(meshkit) {
   await checkPort(); // Again, because the build took a while.
   const ready = Promise.withResolvers();
   const server = start("Demo server", process.execPath, ["--import", "tsx", join(IOS, "server/run.ts")], {
-    env: { GLUE_PORT: String(PORT) },
+    env: { GLUE_PORT: String(PORT), MW3_MESHKIT: meshkit ? "1" : "0" },
     onLine(line) {
       if (line.startsWith("[")) say(`    ${line}`);
       if (line.startsWith("[demo] ready")) ready.resolve();
       if (line.startsWith("[demo] rejected ")) seen.rejected = true;
-      const settled = /^\[demo\] settled \S+ tx=(\S+) block=(\d+)/.exec(line);
-      if (settled) seen.settled = { tx: settled[1], block: settled[2] };
+      const settled = /^\[demo\] settled (\S+) tx=(\S+) block=(\d+)/.exec(line);
+      if (settled) seen.settled = { id: settled[1], tx: settled[2], block: settled[3] };
       const replay = /^\[demo\] replay refused \S+ error=(\S+) reverted-tx=(\S+)/.exec(line);
       if (replay) seen.replay = { error: replay[1], tx: replay[2] };
+      if (line.startsWith("[meshkit-demo] quote ")) seen.meshQuotes++;
+      if (line.startsWith("[meshkit-demo] conversion ")) seen.meshConversion = line.split(" ")[2];
     },
   });
   void server.exited.then(({ reason }) => {
@@ -450,7 +464,7 @@ function stopRecording() {
 async function playAutomatically() {
   step("Running the owner-approval flow");
   await run("Running the UI test", "bash", [join(IOS, "integration/run-ui.sh"), sim.udid], {
-    env: buildEnv(),
+    env: { ...buildEnv(), ...(evidence && { MW3_UI_EVIDENCE: evidence }), ...meshLaunchEnv("TEST_RUNNER_") },
     timeout: 30 * MINUTE,
     onLine(line) {
       const shown = /MW3_STEP \S+ (\+\S+) (\S+)/.exec(line);
@@ -459,6 +473,9 @@ async function playAutomatically() {
   });
   if (!seen.rejected || !seen.settled || seen.replay?.error !== "NonceAlreadyUsed") {
     throw new DemoError(`The UI test passed, but the server did not report every step: ${JSON.stringify(seen)}`);
+  }
+  if (meshEnvironment && (seen.meshQuotes < 2 || seen.meshConversion !== seen.settled.id.toLowerCase())) {
+    throw new DemoError("The flow passed, but the server did not report both MeshKit quotes and the MeshKit conversion.");
   }
   if (!(await stopRecording())) throw new DemoError("The flow passed, but the recording was not completed.");
   step("Demo passed");
@@ -488,7 +505,10 @@ async function registeredOwner() {
 async function playManually() {
   step("Opening the apps");
   openSimulatorWindow();
-  const launch = (app) => simctl("Opening an app", ["launch", "--terminate-running-process", sim.udid, app], { timeout: 5 * MINUTE });
+  const launch = (app) => simctl("Opening an app", ["launch", "--terminate-running-process", sim.udid, app], {
+    timeout: 5 * MINUTE,
+    env: app === PARTNER ? meshLaunchEnv("SIMCTL_CHILD_") : undefined,
+  });
   // The wallet goes first: it creates its key and registers its address with the server.
   let owner = null;
   for (let attempt = 0; attempt < 4 && !owner; attempt++) {
@@ -576,6 +596,13 @@ async function main() {
   checkTools();
   await checkPort();
   tempDir = mkdtempSync(join(tmpdir(), "mw3-ios-demo-"));
+  const mesh = options.meshkit ? await import("../meshkit/ios/demo-mode.mjs") : undefined;
+  if (mesh) {
+    const root = resolve(process.env.MW3_EVIDENCE_DIR || join(ROOT, "../evidence"));
+    mkdirSync(root, { recursive: true });
+    evidence = mkdtempSync(join(root, "ios-meshkit-"));
+    say(`Evidence: ${evidence}`);
+  }
 
   const state = await chooseSimulator();
   step("Building, while the simulator boots (a first boot can take several minutes)");
@@ -583,8 +610,13 @@ async function main() {
     bootSimulator(state),
     (async () => {
       await buildPackagesAndContracts();
-      await startServer();
-      await buildApps(options.manual);
+      if (mesh) await mesh.setupMeshKit(run);
+      await startServer(options.meshkit);
+      if (mesh) {
+        meshEnvironment = await mesh.startMeshKit({ start, broken, server: SERVER, tempDir });
+        say(`MeshKit adapter ready at ${meshEnvironment.MW3_MESHKIT_URL}`);
+      }
+      await buildApps(options.manual, options.meshkit);
     })(),
   ]);
 

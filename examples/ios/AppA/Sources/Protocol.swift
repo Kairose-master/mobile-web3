@@ -180,8 +180,13 @@ enum OwnerDecision {
 }
 
 protocol DemoTransport {
+    var meshKitEnabled: Bool { get }
     /// Returns the raw 2xx body or throws the server's readable error.
     func send(_ method: String, _ path: String, body: Data?) async throws -> Data
+}
+
+extension DemoTransport {
+    var meshKitEnabled: Bool { false }
 }
 
 struct HTTPTransport: DemoTransport {

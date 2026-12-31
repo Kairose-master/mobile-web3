@@ -27,6 +27,14 @@ swift test --package-path examples/meshkit/ios
 
 `fetch-meshkit.sh` checks out MeshKit at a pinned commit into `.meshkit-src`, which Git ignores, and checks the commit and license. SwiftPM cannot depend on a package in a subdirectory of a Git repository, so `Package.swift` uses this checkout by path.
 
+## Run the two-app simulator demo with MeshKit
+
+From the repository root, run `pnpm demo:ios:meshkit`. It needs the [iOS demo prerequisites](../../ios/README.md) plus the [Python adapter prerequisites](../README.md#run-it). It starts local Anvil, the partner and the adapter, installs both apps, and runs the same XCUITest as `pnpm demo:ios`: reject, quote again, approve in MW3 Wallet, settle, then replay the approval. Logs and screenshots go in a new run directory under `../evidence` (override with `MW3_EVIDENCE_DIR`). Use `--manual` to tap through without XCUITest, or set `MW3_UDID` to pick an existing simulator. The plain `pnpm demo:ios` command still uses HTTP only.
+
+MW3 Partner shows **MeshKit · signed calls**. The runner builds this variant with `MW3_MESHKIT=1` and passes `MW3_MESHKIT=1`, `MW3_MESHKIT_URL`, `MW3_MESHKIT_RECEIPT_KEY` and `MW3_MESHKIT_CALLER_SEED` in the app's launch environment. The caller and receipt keys are ephemeral; the wallet's owner key stays in MW3 Wallet. The Swift client verifies the adapter-signed receipt for each quote, conversion and replay. A loopback TypeScript helper prepares the EIP-712 wallet payload for the registered owner and supplies the conversion template; it never signs on the owner's behalf. Registration, rejection and balance display still use local HTTP.
+
+This is an outbound-only, local Anvil demo (chain 31337), not a production service. Normal retries reuse the same partner idempotency key. **Try replay** sends a fresh MeshKit envelope with the same EIP-712 approval and a demo-only replay key, so the request reaches the contract instead of returning an idempotent receipt. The app reports refusal only when the verified MeshKit receipt reports `NonceAlreadyUsed`.
+
 ## Commands
 
 ```bash
@@ -50,10 +58,8 @@ If `convert` gets no usable answer, the conversion may still have settled. Check
 
 ## Use it in an iOS app
 
-The apps in this repository do not use the library yet.
-
 1. Run `fetch-meshkit.sh`.
-2. In Xcode, choose **File > Add Package Dependencies > Add Local**, select `examples/meshkit/ios` and add `MW3MeshKitClient` to the app target. `examples/ios/AppA` and `examples/llm-agent/ios` are built by scripts that call `swiftc` directly, so they would first need an Xcode project or package.
+2. In Xcode, choose **File > Add Package Dependencies > Add Local**, select `examples/meshkit/ios` and add `MW3MeshKitClient` to the app target. For a direct `swiftc` build, see [`AppA/build.sh`](../../ios/AppA/build.sh), which statically links the two Swift modules.
 3. To reach an adapter on the same Mac from a simulator, set `NSAllowsLocalNetworking` under `NSAppTransportSecurity`. Other hosts must use HTTPS.
 
 ```swift
@@ -66,7 +72,7 @@ let receipt = try await client.quote(userID: "user-demo", direction: "outbound",
 guard receipt.status == "completed" else { /* read receipt.result["error_code"] */ return }
 ```
 
-Keep the agent's key in the Keychain and reuse the same `installID`. Send `quote_json` to the wallet app for approval; never put the owner's key in the agent app.
+Outside the demo, keep the agent's key in the Keychain and reuse the same `installID`. Use the verified `quote_json` to prepare the approval request for the wallet; never put the owner's key in the agent app.
 
 ## Wire compatibility
 
