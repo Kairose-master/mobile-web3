@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MobileWeb3LlmAgent, type AgentBackend, type PendingApprovalPayload } from "./agent.js";
+import { startAgentServer } from "./server.js";
 
 function createMockLlmServer(): Promise<{ server: Server; baseUrl: string }> {
   let step = 0;
@@ -198,5 +199,47 @@ describe("MobileWeb3LlmAgent", () => {
     expect(turn.toolCalls[0]?.ok).toBe(true);
     expect(turn.pendingApproval?.amountOutFormatted).toBe("2");
     expect(turn.pendingApproval?.walletUrl).toContain("mw3-wallet://approve?payload=");
+  });
+
+  it("hands the wallet the complete unsigned quote from the agent server", async () => {
+    const owner = "0x1111111111111111111111111111111111111111";
+    const handle = await startAgentServer({
+      port: 0,
+      llm: { baseUrl: mock.baseUrl, model: "qwen2.5:3b", maxSingleConversionPoints: 5000 },
+      chain: {
+        network: "maroo",
+        networkLabel: "Maroo Testnet",
+        explorerBaseUrl: null,
+        rpcUrl: "unused",
+        chainId: 4100101,
+        contract: "0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF",
+        trustedOwner: owner,
+        async balanceOf() { return 0n; },
+        async registerOwner() {},
+        async settle() { throw new Error("Unexpected settlement"); },
+        async replay() { throw new Error("Unexpected replay"); },
+      },
+    });
+    try {
+      const post = (path: string, body: Record<string, string>) => fetch(`${handle.baseUrl}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const registration = await post("/demo/register", { owner });
+      expect(await registration.json()).toEqual({ owner });
+      const response = await post("/agent/chat", { message: "Convert 200 points of game gold to OKRW.", lang: "en" });
+      expect(response.status).toBe(200);
+      const { pendingApproval } = (await response.json()) as { pendingApproval: PendingApprovalPayload };
+      const { walletUrl, ...quote } = pendingApproval;
+      const url = new URL(walletUrl);
+      expect([url.protocol, url.host]).toEqual(["mw3-wallet:", "approve"]);
+      const payload = url.searchParams.get("payload") ?? "";
+      expect(payload).toMatch(/^[A-Za-z0-9_-]+$/);
+      expect(JSON.parse(Buffer.from(payload, "base64url").toString("utf8"))).toStrictEqual(quote);
+      expect(quote.approval).not.toHaveProperty("signature");
+    } finally {
+      await handle.close();
+    }
   });
 });

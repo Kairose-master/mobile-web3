@@ -34,12 +34,17 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
 function encodeWalletUrl(quote: Omit<PendingApprovalPayload, "walletUrl">): string {
   const payload = Buffer.from(
     JSON.stringify({
+      conversionId: quote.conversionId,
       partnerName: quote.partnerName,
+      amountIn: quote.amountIn,
       amountInFormatted: quote.amountInFormatted,
+      amountOut: quote.amountOut,
       amountOutFormatted: quote.amountOutFormatted,
       rate: quote.rate,
+      recipient: quote.recipient,
+      deadline: quote.deadline,
       approval: quote.approval,
-    }),
+    } satisfies Omit<PendingApprovalPayload, "walletUrl">),
     "utf8",
   ).toString("base64url");
   return `mw3-wallet://approve?payload=${payload}`;

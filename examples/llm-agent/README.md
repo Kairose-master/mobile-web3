@@ -46,3 +46,5 @@ examples/ios/AppB/build.sh <SIMULATOR_UDID>
 #    Or wallet for a Maroo Testnet server:
 MW3_WALLET_NETWORK=maroo examples/ios/AppB/build.sh <SIMULATOR_UDID>
 ```
+
+Install MW3 AI Agent in place of the scripted MW3 Partner (App A). They use the same bundle ID and `mw3-partner` URL scheme, so reinstalling App A replaces the agent and sends wallet callbacks to App A instead. Both iOS apps in the agent demo expect the server on `127.0.0.1:8788`.
