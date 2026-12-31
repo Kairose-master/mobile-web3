@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { SIMULATION_APPROVAL_DEPLOYMENT } from "@mobile-web3/policy-ifc";
-import { hashQuote, validateOwnerApproval, verifyOwnerApproval, type OwnerApprovalEnvelope } from "@mobile-web3/protocol";
+import { hashQuote, validateOwnerApproval, verifyOwnerApproval, type OwnerApprovalEnvelope, type TypedDataVerifier } from "@mobile-web3/protocol";
 import { createLocalSimulationRuntime, createMobileWeb3McpServer, DEFAULT_QUOTE_TTL_SEC, parseOwnerAddress } from "../index.js";
 import { resolveMcpCliConfig } from "../config.js";
 import { formatOkrw, runOwnerSigner } from "../owner-signer.js";
@@ -31,8 +31,8 @@ async function sign(keyfile: string, quote: unknown): Promise<OwnerApprovalEnvel
   expect(r.code, r.err).toBe(0);
   return JSON.parse(r.out);
 }
-async function setup(ownerAddress?: `0x${string}`, quoteTtlSec?: number) {
-  const rt = createLocalSimulationRuntime({ ownerAddress, quoteTtlSec });
+async function setup(ownerAddress?: `0x${string}`, quoteTtlSec?: number, publicClient?: TypedDataVerifier) {
+  const rt = createLocalSimulationRuntime({ ownerAddress, quoteTtlSec, publicClient });
   const server = createMobileWeb3McpServer({ coordinator: rt.coordinator, apps: rt.apps });
   const [ct, st] = InMemoryTransport.createLinkedPair();
   await server.connect(st);
@@ -75,6 +75,37 @@ describe("MCP v1 OwnerApproval and external signer", () => {
     expect((await s.convert(inn, inbound, { payer: other })).error).toBe("DENY_APPROVAL_PAYLOAD_MISMATCH");
     expect((await s.convert(inn, inbound)).result.ok).toBe(true);
     expect(await s.available()).toBe("50000");
+  });
+
+  it("settles for a contract wallet owner with a variable-length ERC-1271 signature", async () => {
+    const wallet = parseOwnerAddress(`0x${"C1".repeat(20)}`);
+    expect(resolveMcpCliConfig(["--owner-address", wallet]).ownerAddress).toBe(wallet);
+    const signature = `0x${"ab".repeat(200)}` as const;
+    const verifyTypedData = vi.fn<TypedDataVerifier["verifyTypedData"]>(async (p) => p.address === wallet && p.signature === signature);
+    const s = await setup(wallet, undefined, { verifyTypedData });
+    const { keyfile } = await newKey();
+    // The local signer only has EOA keys, so replace its owner and signature with the wallet's.
+    const walletApproval = async (q: unknown) => {
+      const approval = await sign(keyfile, q);
+      return { ...approval, message: { ...approval.message, owner: wallet }, signature };
+    };
+    const q = await s.quote(), approval = await walletApproval(q);
+
+    expect((await s.convert(q, { ...approval, signature: `0x${"cd".repeat(300)}` })).error).toBe("DENY_APPROVAL_BAD_SIGNATURE");
+    verifyTypedData.mockRejectedValueOnce(new Error("execution reverted"));
+    expect((await s.convert(q, approval)).error).toBe("DENY_APPROVAL_BAD_SIGNATURE");
+    for (const bad of ["0x", "0xabc", `0x${"ab".repeat(2048)}`]) expect((await s.convert(q, { ...approval, signature: bad })).isError).toBe(true);
+    expect(await s.available()).toBe("50000");
+
+    expect((await s.convert(q, approval)).result.ok).toBe(true);
+    expect((await s.convert(await s.quote(), approval)).error).toBe("DENY_APPROVAL_REPLAYED");
+    expect(await s.available()).toBe("49000");
+    const inn = await s.inbound();
+    expect((await s.convert(inn, await walletApproval(inn))).result.ok).toBe(true);
+
+    // Without a client the server cannot check the wallet, so it refuses.
+    const offline = await setup(wallet), quote = await offline.quote();
+    expect((await offline.convert(quote, await walletApproval(quote))).error).toBe("DENY_APPROVAL_BAD_SIGNATURE");
   });
 
   it("rejects legacy shapes, foreign signers and relabelled signers", async () => {

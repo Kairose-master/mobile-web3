@@ -30,14 +30,14 @@ flowchart TD
 
 ### What the agent can never do
 
-For outbound conversions (points to OKRW) settled by the current [`OkrwConversionPool`](./contracts/src/OkrwConversionPool.sol):
+For outbound conversions (points to OKRW) settled by the [`OkrwConversionPool` implementation in this repository](./contracts/src/OkrwConversionPool.sol):
 
-- **Settle without an owner's EIP-712 signature.** The pool has no unsigned outbound payment function.
+- **Settle without a valid EIP-712 approval from an owner registered for that partner.** The pool rejects unregistered owners on-chain, even if the signature is valid. It supports both 65-byte EOA signatures and ERC-1271 signatures from deployed smart wallets.
 - **Change an approval the owner already signed.** The signature covers the amounts, recipient and expiry, so any change makes it invalid.
 - **Reuse an approval.** Each owner nonce and each conversion ID settles at most once.
 - **Get the owner's private key through the protocol.** The agent only ever receives the finished signature. Keep the key where the agent's shell and file access cannot reach it.
 
-The contract has no registry of owners: it checks that the owner named in an approval signed it, and trusts the coordinator to submit only the right owner's approval for a valid quote. The agent must therefore not hold the coordinator key. See the [security model](./docs/spec/v1/SECURITY.md#compromised-relayer-or-coordinator).
+Only the issuer or the partner's designated registrar can register an owner for that partner. Keep their keys separate from the coordinator key, and keep the coordinator key away from the agent. The pool does not verify off-chain point balances or check `quoteHash` against the partner's ledger. ERC-6492 verification is off-chain only: deploy a counterfactual wallet on the settlement chain before submitting an ERC-1271 signature. See the [security model](./docs/spec/v1/SECURITY.md#compromised-relayer-or-coordinator).
 
 ## 60-second quickstart
 
@@ -82,7 +82,7 @@ pnpm conformance -- --self-test
 
 **Current maturity: prototype, not production-ready**
 
-- **Settlement has run on local chains and Maroo testnet only.** The current pool is [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF), deployed and source-verified on Maroo testnet. The end-to-end script settled an owner-approved conversion and had its replay refused there on 2026-12-30, and again on 2026-12-31 ([transaction `0x66a74487fb471975edbc554e4575010e752540c134e24b305f2a056650434a3b`](https://explorer-testnet.maroo.io/tx/0x66a74487fb471975edbc554e4575010e752540c134e24b305f2a056650434a3b), block 74632). The script mirrors the two-app approval flow but does not run the iOS apps. The level 1 conformance run and the maintainer-confirmed settlement between two iOS apps ([transaction `0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), block 22394) are historical: they used the [old contract](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), which includes the unsigned `settle` and is retired. The conformance run has not been repeated on the current pool, and neither has the settlement with the iOS apps. See the [deployment record](./docs/deployments/maroo-testnet.md).
+- **Settlement has run on local chains and Maroo testnet only.** The current pool is [`0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd`](https://explorer-testnet.maroo.io/address/0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd), deployed and source-verified on Maroo testnet. An owner-approved settlement, a refused replay, and an unregistered-owner rejection ran there. The previous pool also passed a script-only re-run on 2026-12-31 (block 74632); the script did not run the iOS apps. The level 1 conformance run and the maintainer-confirmed settlement between two iOS apps ([transaction `0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), block 22394) are historical: they used the [old contract](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), which includes the unsigned `settle` and is retired. Neither has been repeated on the current pool. See the [deployment record](./docs/deployments/maroo-testnet.md).
 - **The two iOS demos use different networks by default.** `pnpm demo:ios` always uses local Anvil. `pnpm demo:llm-agent`, the server for the LLM agent iOS app, uses Maroo testnet unless you pass `--network anvil`. On Maroo it also needs MW3 Wallet built with `MW3_WALLET_NETWORK=maroo`, a coordinator key and enough tOKRW in the pool: see [Run on Maroo testnet](./examples/ios/README.md#run-on-maroo-testnet).
 - **One owner approval format.** The SDK, MCP server and A2A binding use the v1 EIP-712 `OwnerApproval` envelope and reject legacy Ed25519 owner approvals. Ed25519 is still used for partner receipt signatures and A2A/MeshKit transport, not owner approval. See the [package mapping](./docs/architecture.md#12-app2app-protocol-v1-mapping).
 - **x402 v2 is a demo.** The native payment flow is separate from owner approval and does not implement the full x402 specification.
@@ -169,7 +169,7 @@ Read the architecture guide in [English](./docs/architecture.md) or [Korean](./d
 | :--- | :--- |
 | **Local simulation** | Partner apps, balances, the bundled MCP server and the command-line demo. All in memory |
 | **Local Anvil** | On-chain pool settlement, escrow, the x402 end-to-end flow and the scripted [iOS demo](./examples/ios/) (`pnpm demo:ios`). Uses Anvil's public dev keys, plus a demo owner key generated in the iOS wallet |
-| **Maroo testnet** | [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF), deployed and source-verified on 2026-12-30, with two script runs (2026-12-30 and 2026-12-31), each with one owner-approved settlement and one refused replay. The level 1 conformance run and the settlement between two iOS apps used the old, retired contract; see the [deployment record](./docs/deployments/maroo-testnet.md). **Read-only** checks of a native balance and the ERC-8004 registries ran before that day's reset |
+| **Maroo testnet** | [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd), deployed and source-verified on 2026-12-31 KST, with one owner-approved settlement and one refused replay. The level 1 conformance run and the settlement between two iOS apps used the old, retired contract; see the [deployment record](./docs/deployments/maroo-testnet.md). **Read-only** checks of a native balance and the ERC-8004 registries ran before the 2026-12-30 reset |
 | **Phone control** | Mock driver in the demo, injected clients in driver tests. **Untested on real devices** |
 
 ### Honest limitations

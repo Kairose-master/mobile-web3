@@ -76,12 +76,24 @@ salt: keccak256(utf8(partnerId))
 
 **소유자 승인은 EIP-712만 허용합니다.** Ed25519 서명은 매니페스트에 등록된 키로 파트너 영수증을 검증하거나 A2A/MeshKit 전송을 보호하는 데 쓰이며 소유자 승인을 대신하지 않습니다. v1 웹훅은 HMAC-SHA256을 사용합니다.
 
+### EOA와 스마트 컨트랙트 지갑 서명
+
+- `OwnerApproval`, `DelegationMandate`, `Revocation`의 JSON `signature`는 비어 있지 않은 바이트열을 `0x` 접두사가 붙은 16진수로 인코딩한 값입니다. 접두사를 포함해 최대 4096자입니다.
+- 외부 소유 계정(EOA)은 정확히 65바이트인 `r || s || v` 서명을 사용합니다. 높은 `s` 값과 27 또는 28이 아닌 `v`는 거부하며, 복구한 주소가 소유자 주소와 일치해야 합니다.
+- 배포된 ERC-1271 지갑은 가변 길이 서명을 사용합니다. 검증기는 같은 EIP-712 다이제스트와 서명을 소유자 컨트랙트의 `isValidSignature(bytes32,bytes)`에 전달하고, 호출이 성공해 매직 값 `0x1626ba7e`를 반환할 때만 서명을 인정합니다. EOA의 길이, `s`, `v` 제한은 컨트랙트 지갑 서명에 적용되지 않습니다. 도메인, nonce, 재사용 방지, 만료 규칙은 지갑 유형에 관계없이 같습니다. `Revocation`에는 만료가 없습니다.
+- 오프체인에서는 `@mobile-web3/protocol`의 `verifyOwnerApproval`, `verifyDelegationMandate`, `verifyRevocation`에 `publicClient`를 넘기면 ERC-1271과 미배포 지갑의 ERC-6492 서명을 검증할 수 있습니다. 풀은 ERC-6492 래퍼를 검증하지 않습니다. 온체인 정산 전에 해당 체인에 지갑을 배포하고, 배포된 지갑이 ERC-1271로 인정하는 서명을 제출해야 합니다.
+
+### 온체인 소유자 등록부
+
+`OkrwConversionPool`은 `(partnerIdHash, owner) -> accountIdHash`를 저장합니다. `accountIdHash`가 0이 아닌 `bytes32`이면 해당 파트너에 등록된 소유자입니다. 발행사만 `setPartnerRegistrar`로 파트너 등록 담당자를 지정할 수 있고, 발행사 또는 해당 파트너의 등록 담당자만 `registerOwner`, `registerOwners`, `revokeOwner`를 호출할 수 있습니다. 등록 여부는 `isRegisteredOwner`로 확인합니다.
+
+`settleOutboundWithOwnerApproval`은 승인에 명시된 파트너와 소유자의 등록 여부를 항상 확인합니다. 등록되지 않았거나 등록이 철회되면 `OwnerNotRegistered`로 정산을 거부합니다. 풀은 오프체인 포인트 잔액이나 파트너 기록과 `quoteHash`가 일치하는지는 검증하지 않습니다. 이 검증은 파트너가 맡으며, 발행사와 등록 담당자의 키는 코디네이터 키와 분리해야 합니다.
+
 ### 반드시 지킬 규칙
 
 - 금액과 nonce는 10진수 **문자열**, 시각은 초 단위 Unix **정수**입니다. OKRW는 소수점 18자리입니다.
 - nonce는 순서가 없으며 한 번만 쓸 수 있습니다. 256비트 난수를 권장합니다.
 - 견적 유효 시간은 300초를 권장하며 최대 3600초입니다.
-- `s` 값이 큰 서명과 `v`가 27 또는 28이 아닌 서명은 거부합니다.
 - 보류나 에스크로 직전에 승인 기한과 철회 여부를 다시 확인합니다.
 - 지시가 충돌하면 소유자가 정한 가장 엄격한 조건을 따릅니다.
 

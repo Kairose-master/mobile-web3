@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createPublicClient, createWalletClient, defineChain, encodeAbiParameters, http, keccak256, toFunctionSelector, toHex, type Hex } from "viem";
+import { createPublicClient, createWalletClient, defineChain, encodeAbiParameters, hashTypedData, http, keccak256, parseAbi, toFunctionSelector, toHex, zeroHash, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
   OKRW_CONVERSION_POOL_ABI, OWNER_APPROVAL_COMPONENTS, OkrwConversionPoolClient, conversionIdFromKey, ONE_OKRW_WEI,
@@ -13,7 +13,10 @@ import {
 } from "../index.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const artifact = resolve(process.env.FOUNDRY_OUT ?? resolve(here, "../../../../contracts/out"), "OkrwConversionPool.sol/OkrwConversionPool.json");
+const outDir = process.env.FOUNDRY_OUT ?? resolve(here, "../../../../contracts/out");
+const artifact = resolve(outDir, "OkrwConversionPool.sol/OkrwConversionPool.json");
+const walletArtifact = resolve(outDir, "Mock1271Wallet.sol/Mock1271Wallet.json");
+const bytecodeFrom = (path: string): Hex => JSON.parse(readFileSync(path, "utf8")).bytecode.object;
 const anvilBin = [resolve(homedir(), ".foundry/bin/anvil")].find(existsSync) ?? "anvil";
 // Anvil's publicly documented deterministic dev keys (test-only, hold no real value).
 const KEYS: Hex[] = [
@@ -27,8 +30,9 @@ const freePort = () => new Promise<number>((res, rej) => {
 });
 
 const canRun = existsSync(artifact);
-if (!canRun && process.env.REQUIRE_ANVIL_E2E === "1") {
-  throw new Error("REQUIRE_ANVIL_E2E=1 but the compiled pool contract is missing. Run: cd contracts && forge build");
+const hasWalletArtifact = existsSync(walletArtifact);
+if ((!canRun || !hasWalletArtifact) && process.env.REQUIRE_ANVIL_E2E === "1") {
+  throw new Error("REQUIRE_ANVIL_E2E=1 but the compiled pool or ERC-1271 wallet artifact is missing. Run: cd contracts && forge build");
 }
 let anvil: ChildProcess | undefined;
 
@@ -49,7 +53,7 @@ describe.skipIf(!canRun)("anvil e2e: OkrwConversionPool (native OKRW)", () => {
 
   afterAll(() => { anvil?.kill("SIGKILL"); });
 
-  it("deploys, funds, settles, escrows, releases and refunds with real native balances", async () => {
+  async function deployPool() {
     const pc = createPublicClient({ chain, transport: http(rpc) });
     const issuer = privateKeyToAccount(KEYS[0]!);
     const coordKey = "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a" as Hex; // anvil #2
@@ -61,7 +65,7 @@ describe.skipIf(!canRun)("anvil e2e: OkrwConversionPool (native OKRW)", () => {
     const wCoord = createWalletClient({ account: coord, chain, transport: http(rpc) });
     const wPayer = createWalletClient({ account: payer, chain, transport: http(rpc) });
 
-    const bytecode = JSON.parse(readFileSync(artifact, "utf8")).bytecode.object as Hex;
+    const bytecode = bytecodeFrom(artifact);
     const deployHash = await wIssuer.deployContract({ abi: OKRW_CONVERSION_POOL_ABI, bytecode, args: [issuer.address, coord.address, 1000n * W] });
     const pool = (await pc.waitForTransactionReceipt({ hash: deployHash })).contractAddress!;
 
@@ -70,6 +74,11 @@ describe.skipIf(!canRun)("anvil e2e: OkrwConversionPool (native OKRW)", () => {
     const asPayer = new OkrwConversionPoolClient(pc, wPayer, pool);
 
     await asIssuer.fund(500n * W);
+    return { pc, issuer, payer, recipient, wIssuer, wCoord, asIssuer, asCoord, asPayer, pool };
+  }
+
+  it("registers partner owners, settles, escrows, releases and refunds with real native balances", async () => {
+    const { pc, issuer, payer, recipient, wCoord, asIssuer, asCoord, asPayer, pool } = await deployPool();
     expect(await pc.getBalance({ address: pool })).toBe(500n * W);
 
     // Test-only owner key (anvil #4). The coordinator never signs as the owner.
@@ -97,6 +106,27 @@ describe.skipIf(!canRun)("anvil e2e: OkrwConversionPool (native OKRW)", () => {
 
     // outbound via coordinator-compatible settler
     const out = { appId: "a", quoteId: "q1", recipient, amountOkrwMinor: 7n * W, idempotencyKey: "out-1" };
+    const ownerApproval = await approve({ ...out, conversionId: conversionIdFromKey(out.idempotencyKey), amountOutWei: out.amountOkrwMinor });
+    const accountIdHash = keccak256(toHex("account-e2e"));
+    const otherPartner = keccak256(toHex("other-partner"));
+    expect(await asCoord.isRegisteredOwner(partnerIdHash, owner.address)).toBe(false);
+    await expect(asCoord.settleOutboundWithOwnerApproval(ownerApproval)).rejects.toThrow(/OwnerNotRegistered/);
+    await expect(asPayer.registerOwner(partnerIdHash, owner.address, accountIdHash)).rejects.toThrow(/NotIssuerOrRegistrar/);
+    await expect(asIssuer.registerOwner(partnerIdHash, owner.address, zeroHash)).rejects.toThrow(/ZeroAccountId/);
+    await asIssuer.registerOwner(partnerIdHash, owner.address, accountIdHash);
+    expect(await asCoord.isRegisteredOwner(partnerIdHash, owner.address)).toBe(true);
+    expect(await asCoord.registeredOwnerAccount(partnerIdHash, owner.address)).toBe(accountIdHash);
+    expect(await asCoord.isRegisteredOwner(otherPartner, owner.address)).toBe(false);
+
+    await asIssuer.setPartnerRegistrar(partnerIdHash, payer.address);
+    await asPayer.revokeOwner(partnerIdHash, owner.address);
+    expect(await asCoord.isRegisteredOwner(partnerIdHash, owner.address)).toBe(false);
+    expect(await asCoord.registeredOwnerAccount(partnerIdHash, owner.address)).toBe(zeroHash);
+    await expect(asCoord.settleOutboundWithOwnerApproval(ownerApproval)).rejects.toThrow(/OwnerNotRegistered/);
+    await expect(asPayer.registerOwners(partnerIdHash, [owner.address], [])).rejects.toThrow(/ArrayLengthMismatch/);
+    await asPayer.registerOwners(partnerIdHash, [owner.address], [accountIdHash]);
+    expect(await asCoord.registeredOwnerAccount(partnerIdHash, owner.address)).toBe(accountIdHash);
+
     await expect(asCoord.toOkrwPoolSettler().settleFromConversionPool(out)).rejects.toThrow("OWNER_APPROVAL_REQUIRED");
     const changed = (change: Partial<OwnerApprovalRequest>) =>
       asCoord.toOkrwPoolSettler({ getOwnerApproval: (r) => approve({ ...r, ...change }) }).settleFromConversionPool(out);
@@ -109,10 +139,10 @@ describe.skipIf(!canRun)("anvil e2e: OkrwConversionPool (native OKRW)", () => {
     await expect(forged.settleFromConversionPool(out)).rejects.toThrow(/InvalidSignature/);
     expect(await pc.getBalance({ address: recipient })).toBe(0n);
 
-    const settler = asCoord.toOkrwPoolSettler({ getOwnerApproval: approve });
-    await settler.settleFromConversionPool(out);
+    const settler = asCoord.toOkrwPoolSettler();
+    await settler.settleFromConversionPool({ ...out, ownerApproval });
     expect(await pc.getBalance({ address: recipient })).toBe(7n * W);
-    expect(await settler.getOutboundSettlementStatus("out-1")).toEqual({ isSettled: true, recipient: expect.stringMatching(/beef1$/i), amount: 7n * W });
+    expect(await settler.getOutboundSettlementStatus("out-1")).toEqual({ status: "settled", isSettled: true, recipient: expect.stringMatching(/beef1$/i), amount: 7n * W });
     // idempotent retry does not double pay
     await settler.settleFromConversionPool(out);
     expect(await pc.getBalance({ address: recipient })).toBe(7n * W);
@@ -160,5 +190,37 @@ describe.skipIf(!canRun)("anvil e2e: OkrwConversionPool (native OKRW)", () => {
 
     await asIssuer.withdraw(issuer.address, 13n * W);
     expect(await pc.getBalance({ address: pool })).toBe(500n * W);
+  }, 60_000);
+
+  it.skipIf(!hasWalletArtifact)("settles for a registered ERC-1271 wallet using a non-65-byte signature", async () => {
+    const { pc, payer, recipient, wIssuer, asIssuer, asCoord, pool } = await deployPool();
+    const walletAbi = parseAbi(["constructor(uint8 mode)", "function approve(bytes32 digest, bytes signature)"]);
+    const hash = await wIssuer.deployContract({ abi: walletAbi, bytecode: bytecodeFrom(walletArtifact), args: [0] });
+    const owner = (await pc.waitForTransactionReceipt({ hash })).contractAddress!;
+    const appId = "contract-wallet-partner";
+    const partnerIdHash = keccak256(toHex(appId));
+    await asIssuer.registerOwner(partnerIdHash, owner, keccak256(toHex("contract-wallet-account")));
+
+    const idempotencyKey = "contract-wallet-outbound";
+    const quoteId = "contract-wallet-quote";
+    const message = {
+      conversionId: conversionIdFromKey(idempotencyKey), quoteHash: keccak256(toHex(quoteId)), partnerIdHash,
+      owner, agent: payer.address, agentIdHash: keccak256(toHex("agent-e2e")), direction: 0,
+      amountIn: 100n, amountOut: W, recipient, nonce: 1n, deadline: (await pc.getBlock()).timestamp + 3600n,
+    };
+    const digest = hashTypedData({
+      domain: { name: "MobileWeb3App2App", version: "1", chainId: chain.id, verifyingContract: pool, salt: partnerIdHash },
+      types: { OwnerApproval: OWNER_APPROVAL_COMPONENTS }, primaryType: "OwnerApproval", message,
+    });
+    const signature = "0x123456";
+    const configure = await wIssuer.writeContract({ address: owner, abi: walletAbi, functionName: "approve", args: [digest, signature] });
+    expect((await pc.waitForTransactionReceipt({ hash: configure })).status).toBe("success");
+    const settler = asCoord.toOkrwPoolSettler();
+    const input = { appId, quoteId, recipient, amountOkrwMinor: W, idempotencyKey };
+    await expect(settler.settleFromConversionPool({ ...input, ownerApproval: { message, signature: "0x123457" } })).rejects.toThrow(/InvalidSignature/);
+    const before = await pc.getBalance({ address: recipient });
+    await settler.settleFromConversionPool({ ...input, ownerApproval: { message, signature } });
+    expect(await pc.getBalance({ address: recipient })).toBe(before + W);
+    expect(await settler.getOutboundSettlementStatus(idempotencyKey)).toMatchObject({ status: "settled", amount: W });
   }, 60_000);
 });

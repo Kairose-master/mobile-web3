@@ -7,6 +7,7 @@ import type { Address, Hex } from "viem";
 import type { OwnerApprovalEnvelope } from "../../packages/protocol/dist/index.js";
 import { MAROO_TESTNET } from "../../packages/web3-settlement/dist/index.js";
 import {
+  addressOf,
   connect as connectMaroo,
   loadEnv as loadMarooEnv,
   openPool,
@@ -21,10 +22,11 @@ export interface AgentChain extends Chain {
   network: NetworkKind;
   networkLabel: string;
   explorerBaseUrl: string | null;
+  trustedOwner?: Address;
   stop?(): void;
 }
 
-const DEFAULT_MAROO_POOL: Address = "0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF";
+const DEFAULT_MAROO_POOL: Address = "0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd";
 
 export async function connectAgentChain(network: NetworkKind, rpcUrl?: string): Promise<AgentChain> {
   if (network === "anvil") {
@@ -45,6 +47,7 @@ export async function connectAgentChain(network: NetworkKind, rpcUrl?: string): 
 
   const env = loadMarooEnv();
   if (rpcUrl) env.MAROO_TESTNET_RPC_URL = rpcUrl;
+  const trustedOwner = addressOf(env, "owner");
   const maroo = await connectMaroo(env);
   const coordinator = signerOf(env, "coordinator").account;
   let address: Address;
@@ -53,7 +56,7 @@ export async function connectAgentChain(network: NetworkKind, rpcUrl?: string): 
   } catch {
     address = DEFAULT_MAROO_POOL;
   }
-  const pool = await openPool(maroo, address, coordinator);
+  const pool = await openPool(maroo, address, coordinator, () => signerOf(env, "deployer").account);
 
   return {
     network: "maroo",
@@ -62,7 +65,9 @@ export async function connectAgentChain(network: NetworkKind, rpcUrl?: string): 
     rpcUrl: maroo.rpcUrl,
     chainId: MAROO_TESTNET.chainId,
     contract: pool.address,
+    trustedOwner,
     balanceOf: (addr: Address) => maroo.client.getBalance({ address: addr.toLowerCase() as Address }),
+    registerOwner: pool.registerOwner,
     async settle(approval: OwnerApprovalEnvelope): Promise<Settled> {
       const settled = await pool.settle(approval);
       return { txHash: settled.txHash, blockNumber: settled.blockNumber };

@@ -41,7 +41,22 @@ describe("value conversion", () => {
     expect(verifyReceipt(r.receipt, issuer.publicKeyPem)).toBe(true);
     expect(verifyReceipt({ ...r.receipt, responseHash: "x" })).toBe(false);
     expect(await gold.getBalance("user-demo")).toMatchObject({ available: 49_000n, held: 0n });
-    expect(calls).toHaveLength(1);
+    expect(calls).toEqual([{ appId: q.appId, quoteId: q.quoteId, recipient: RECIPIENT, amountOkrwMinor: q.amountOutOkrwMinor, idempotencyKey: "k1" }]);
+  });
+
+  it("forwards a supplied pool approval only after the policy token passes", async () => {
+    const { coord, gold, calls, approveConversion } = setup();
+    const quote = await gold.getQuote({ userId: "user-demo", amountIn: 100n });
+    const payload = coord.buildConsentPayload(quote, RECIPIENT);
+    const ownerApproval = await approveConversion(payload, "agent");
+    const input = { appId: quote.appId, quoteId: quote.quoteId, recipient: RECIPIENT, callerAgentId: "agent", idempotencyKey: "with-owner-approval", ownerApproval };
+    expect(await coord.convert(input)).toMatchObject({ ok: false, error: expect.stringContaining("REQUIRE_OWNER_APPROVAL") });
+    expect(calls).toHaveLength(0);
+
+    const approvalToken = await approveConversion(payload, "agent");
+    const result = await coord.convert({ ...input, approvalToken });
+    expect(result).toMatchObject({ ok: true, receipt: { approvalNonce: approvalToken.message.nonce } });
+    expect(calls).toEqual([{ appId: quote.appId, quoteId: quote.quoteId, recipient: RECIPIENT, amountOkrwMinor: quote.amountOutOkrwMinor, idempotencyKey: input.idempotencyKey, ownerApproval }]);
   });
 
   it("Hanbyeol Card POINT -> OKRW happy path", async () => {

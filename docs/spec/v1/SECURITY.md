@@ -58,12 +58,14 @@ An agent with shell or file access can bypass key separation if it can read the 
 
 **Threat.** The component that carries requests changes, repeats, delays or drops them.
 
-**Controls.** Changes break the signature or the comparison with the stored quote. Repeats hit the nonce, quote and idempotency checks. Delays run into the deadline.
+**Controls.** Changing signed terms invalidates the signature. Nonce and conversion ID checks stop on-chain replay, and the deadline limits delays. The partner also compares the request with the stored quote and applies its off-chain quote and idempotency checks.
+
+`OkrwConversionPool` rejects outbound approvals from owners not registered for the approval's `partnerIdHash`. Only the issuer or the designated partner registrar can manage the binding from `(partnerIdHash, owner)` to a nonzero `accountIdHash`. A stolen coordinator key alone cannot register an attacker-controlled EOA and use it to authorize a payout. The coordinator must submit a valid approval from an owner already registered for that partner.
 
 **Remaining risk.**
 
 - A relayer can always refuse service.
-- `OkrwConversionPool` pays out only against an EIP-712 signature from the approval's owner, so a stolen coordinator key cannot change the terms an owner signed. It does not protect the issuer's pool: the contract has no list of owners, so an attacker with the coordinator key can sign an approval with a new key of their own and pay out up to `maxPerTx` for each call, until the issuer pauses the contract. Production designs should add controls such as a multisignature coordinator, an owner registry or partner-signed quotes, and a cumulative limit.
+- The pool does not verify off-chain point balances or check `quoteHash` against the partner's ledger. A compromised coordinator can still submit an otherwise valid approval from a registered owner without performing those checks. Keep issuer and partner registrar keys separate from the hot coordinator key; if registration authority is also compromised, the registry no longer blocks attacker-controlled owners from being added.
 - The [current Maroo testnet pool](../../deployments/maroo-testnet.md) has no unsigned `settle` function. The [old contract](../../deployments/maroo-testnet.md#old-contract-retired) is retired in this repository but still exists on-chain, and its coordinator can still pay without any owner signature. Do not use or fund it.
 
 ### Signature replay across conversions, partners and chains
@@ -84,7 +86,13 @@ A contract should calculate the domain separator with the current `block.chainid
 
 **Threat.** For any ECDSA signature `(r, s, v)`, a second valid signature exists for the same message. Systems that identify a request by its signature can then be made to process it twice.
 
-**Controls.** Verifiers reject high `s` values and unusual `v` values. Both `packages/protocol` and `OkrwConversionPool` enforce this. Replay protection uses the nonce and `conversionId`, never the signature bytes. For JSON, the RFC 8785 canonical form prevents two encodings of one object from having different hashes, and duplicate member names are rejected.
+**Controls.** EOA signature verification rejects high `s` values and `v` values other than 27 or 28. Replay protection uses the nonce and `conversionId`, never the signature bytes. For JSON, the RFC 8785 canonical form prevents two encodings of one object from having different hashes, and duplicate member names are rejected.
+
+### Smart contract wallet signatures (ERC-1271)
+
+The pool accepts variable-length signatures from registered, deployed ERC-1271 wallets when the wallet returns `0x1626ba7e` for the EIP-712 approval digest. The wallet decides which signature bytes are valid; the pool enforces the same domain, nonce, conversion ID and deadline checks as for EOAs. Wallet policy can change between an off-chain check and settlement, so off-chain verification does not guarantee the on-chain result.
+
+With a `publicClient`, `@mobile-web3/protocol` verifies ERC-1271 and counterfactual ERC-6492 signatures off-chain. The pool does not deploy wallets or unwrap ERC-6492 signatures. A counterfactual wallet must be deployed on the settlement chain before the pool can accept a signature through ERC-1271.
 
 ### Webhook spoofing and replay
 
@@ -121,7 +129,8 @@ A lock in one process is not enough when several instances run.
 | :--- | :--- | :--- |
 | Owner key | Attacker can approve conversions for that owner | Unlink the address at every partner, revoke mandates, invalidate nonces on-chain, move funds |
 | Partner receipt key | Forged receipts. No direct movement of value | Mark `revoked` at once, publish a new key, compare receipts with the audit log |
-| Coordinator key | Loss of pool liquidity, as described above | Pause the contract, replace the coordinator, reconcile |
+| Coordinator key | Valid registered-owner approvals can be submitted without off-chain balance or quote checks | Pause the contract, replace the coordinator, reconcile |
+| Issuer or partner registrar key | Unauthorized owner bindings can be added within that key's scope | Pause settlement, replace compromised authority and revoke unauthorized bindings |
 | Webhook secret | Forged events | Replace the secret, read affected conversions again |
 | API credential | Data access and unwanted requests, but no approvals | Revoke it, review access logs |
 
@@ -168,7 +177,8 @@ Receipts contain `owner` and `recipient`. Do not publish receipts, and use ident
 | Data | Location | Reason |
 | :--- | :--- | :--- |
 | `userId`, quotes, agent IDs, contact data | Off-chain only | Personal, and might need to be erased |
-| User and wallet mapping | Off-chain only, stored separately | Identifies the person |
+| Raw `userId` and its wallet mapping | Off-chain only, stored separately | Identifies the person |
+| Registry binding `(partnerIdHash, owner) -> accountIdHash` | On-chain | Publicly links a partner and an owner address. Do not derive `accountIdHash` from guessable personal data |
 | Owner, recipient, amount, nonce, `conversionId`, `partnerIdHash` | On-chain when settling on-chain | Needed for verification. **Public and permanent** |
 | `quoteHash`, `agentIdHash` | On-chain in transaction data | Public. Can be confirmed by anyone who has or guesses the input |
 | Audit checkpoint hash | Optionally on-chain | Must not be derived from guessable personal data alone |
@@ -189,9 +199,9 @@ On-chain data cannot be erased. Owners should be told before they first settle o
 | :--- | :--- |
 | The reference server has no caller authentication by default, keeps state in memory, does not retry webhooks and has no audit log | Not deployable as is |
 | Mandate limits are tracked in one process | Limits can be exceeded when several instances run |
-| The contract does not check that an approval's owner is a known account | See [Compromised relayer or coordinator](#compromised-relayer-or-coordinator) |
+| The pool does not check point balances or validate `quoteHash` against the partner's ledger | Partner checks remain necessary; see [Compromised relayer or coordinator](#compromised-relayer-or-coordinator) |
 | `OwnerApproval` for inbound conversions is not verified on-chain | The deposit itself is the owner's on-chain act |
-| Smart contract wallets (ERC-1271) are not supported | Owners cannot use multisignature approval |
+| Counterfactual ERC-6492 signatures are not supported on-chain | Deploy the wallet first and use a signature it accepts via ERC-1271 |
 | MCP and A2A use v1 EIP-712 owner approvals but are not partner HTTP servers | The partner HTTP conformance suite does not certify these transports |
 
 ## Deployment checklist
@@ -199,7 +209,8 @@ On-chain data cannot be erased. Owners should be told before they first settle o
 - [ ] The agent cannot read the owner key, through any tool or file path.
 - [ ] The signer shows terms taken from the signed data.
 - [ ] The expected domain comes from configuration, not from the request.
-- [ ] High `s` and unusual `v` values are rejected.
+- [ ] EOA signatures with high `s` or `v` other than 27 or 28 are rejected.
+- [ ] Issuer and registrar keys are separate from the coordinator key, and owner bindings are registered and revoked through authenticated processes.
 - [ ] Nonce, quote, mandate spend and conversion are written in one transaction.
 - [ ] Holds and payouts are idempotent, and unknown outcomes are reconciled.
 - [ ] Every endpoint except the manifest authenticates and authorizes its caller.

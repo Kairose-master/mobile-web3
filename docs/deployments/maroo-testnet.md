@@ -4,20 +4,52 @@
 
 | Contract | Status | What ran on it |
 | :--- | :--- | :--- |
-| [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF) | **Current default.** No unsigned `settle` | Script-level end-to-end runs on 2026-12-30 and 2026-12-31, each with one owner-approved settlement and one refused replay |
+| [`0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd`](https://explorer-testnet.maroo.io/address/0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd) | **Current default.** Owner registry and ERC-1271 support | Registered-owner settlement, refused replay, and unregistered-owner rejection |
+| [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF) | **Previous default.** No owner registry; EOA signatures only | Script runs on 2026-12-30 and 2026-12-31, each with one owner-approved settlement and one refused replay |
 | [`0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732) | **Old version, retired.** 구버전(서명 없는 settle 포함, 폐기) | End-to-end run, iOS app-to-app settlement, level 1 conformance, MeshKit runs |
 
-The script-level end-to-end flow was re-run on the current contract on [2026-12-31](#settlement-and-replay-2026-12-31-re-run). The settlement between two iOS apps and the level 1 conformance run are still recorded only on the retired contract.
+The previous pool passed a script-level [re-run on 2026-12-31](#settlement-and-replay-2026-12-31-re-run). The hardened pool has its own [deployment and end-to-end transactions](#deployment-and-end-to-end-transactions). The settlement between two iOS apps and the level 1 conformance run are still recorded only on the retired contract.
 
 `pnpm demo:ios` always uses local Anvil and has no network option. `pnpm demo:llm-agent`, the server for the LLM agent iOS app, uses Maroo testnet and the current contract by default; `--network anvil` switches it to a local chain. MW3 Wallet must be built with `MW3_WALLET_NETWORK=maroo` to sign for Maroo testnet; the default build signs only for local Anvil. For the full steps, see [Run on Maroo testnet](../../examples/ios/README.md#run-on-maroo-testnet) ([한국어](../../examples/ios/README.ko.md#maroo-테스트넷에서-실행하기)).
 
 ## Current deployment
 
+**Status: complete, source verified.** Deployed on 2026-12-31 KST. The hardened pool requires owners to be registered for the partner and supports ERC-1271 contract-wallet approvals as well as EOA signatures.
+
+| Field | Value |
+| :--- | :--- |
+| Network | Maroo testnet, EVM chain ID `4100101` |
+| Contract | [`OkrwConversionPool`](../../contracts/src/OkrwConversionPool.sol) |
+| Contract address | [`0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd`](https://explorer-testnet.maroo.io/address/0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd) |
+| Explorer source verification | Pass — Verified on Maroo testnet Blockscout |
+| Deployer and issuer | [`0xfc1BB6F2B89EBDE013507c2f0C9c0465c67D1Deb`](https://explorer-testnet.maroo.io/address/0xfc1BB6F2B89EBDE013507c2f0C9c0465c67D1Deb) |
+| Coordinator | [`0x05bE162ADfd58AA120A8ec525807a2a340e3Cb90`](https://explorer-testnet.maroo.io/address/0x05bE162ADfd58AA120A8ec525807a2a340e3Cb90) |
+| Demo owner | [`0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA`](https://explorer-testnet.maroo.io/address/0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA) |
+| `maxPerTx` | 100 tOKRW |
+| Pool balance after E2E | 99.8 tOKRW |
+
+### Deployment and end-to-end transactions
+
+| Action | Block | Transaction |
+| :--- | :--- | :--- |
+| Deploy the pool | `76118` | [`0xb3a50fa52497c267dd47231553e6ff24d16d948d8d30270fbee2ca57ad5b8da9`](https://explorer-testnet.maroo.io/tx/0xb3a50fa52497c267dd47231553e6ff24d16d948d8d30270fbee2ca57ad5b8da9) |
+| Fund the pool with 100 tOKRW | `76120` | [`0x1f074dc1a36f2efa9e076cefccc219b582a88bdbe8b66d5f436a664c78dd51f6`](https://explorer-testnet.maroo.io/tx/0x1f074dc1a36f2efa9e076cefccc219b582a88bdbe8b66d5f436a664c78dd51f6) |
+| Fund the coordinator with 40 tOKRW for gas | `76122` | [`0xefe21fecfecfad87f7519c253201104aada8c0122764b4ac4e3a93a246280c13`](https://explorer-testnet.maroo.io/tx/0xefe21fecfecfad87f7519c253201104aada8c0122764b4ac4e3a93a246280c13) |
+| Registered-owner settlement: 20 points → 0.2 tOKRW | `76145` | [`0x26e8f07bff51dd082e8d8ec7c111a90bd8d63f2641f713d8bb725b85ff70b83f`](https://explorer-testnet.maroo.io/tx/0x26e8f07bff51dd082e8d8ec7c111a90bd8d63f2641f713d8bb725b85ff70b83f) |
+| Replay refused: reverted with `NonceAlreadyUsed` | `76147` | [`0xbb8eb9a6c892b1b8184339e281846a05dfabe0481c05e9d746bb88986d6553e4`](https://explorer-testnet.maroo.io/tx/0xbb8eb9a6c892b1b8184339e281846a05dfabe0481c05e9d746bb88986d6553e4) |
+| `setPartnerRegistrar`: `starlight-quest` → `0xfc1BB6F2B89EBDE013507c2f0C9c0465c67D1Deb` | `76214` | [`0xdfb9a505ebc62ab2987d31741a5b090a22adf9cd32f29bf7750a7ec3eb82671e`](https://explorer-testnet.maroo.io/tx/0xdfb9a505ebc62ab2987d31741a5b090a22adf9cd32f29bf7750a7ec3eb82671e) |
+| Unregistered owner [`0xf78615c9348F341144c707E60839c205f4B80FF4`](https://explorer-testnet.maroo.io/address/0xf78615c9348F341144c707E60839c205f4B80FF4) rejected: reverted with `OwnerNotRegistered` | `76216` | [`0x031cfae2388f5d63f603c3d7e09e8184742ce64e8400765fcdbc92140a9d02c8`](https://explorer-testnet.maroo.io/tx/0x031cfae2388f5d63f603c3d7e09e8184742ce64e8400765fcdbc92140a9d02c8) |
+| `registerOwner`: `starlight-quest`, `0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA` | `76231` | [`0x1eada8fe218d6ea30d8c748afcd3795efd67818c1bdc669ddd2709950f5c465b`](https://explorer-testnet.maroo.io/tx/0x1eada8fe218d6ea30d8c748afcd3795efd67818c1bdc669ddd2709950f5c465b) |
+
+The demo owner was registered for the partner used in the block `76145` settlement in block `76143`: [`0x3262d4fe9a1202abca1b829e2fd91a2f646eef07079aeee01bd01540225dd251`](https://explorer-testnet.maroo.io/tx/0x3262d4fe9a1202abca1b829e2fd91a2f646eef07079aeee01bd01540225dd251). The `starlight-quest` registration above was a separate, later transaction.
+
+## Previous contract (no owner registry / EOA-only)
+
 **Status: complete, source verified.** Deployed on 2026-12-30.
 
 | Field | Value |
 | :--- | :--- |
-| Contract | [`OkrwConversionPool`](../../contracts/src/OkrwConversionPool.sol) |
+| Contract | `OkrwConversionPool` (previous version) |
 | Contract address | [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF) |
 | Deployment transaction | [`0x610ee30dd9f41159d589713525e00b01b2ab73c442968ff35f154761049a7adc`](https://explorer-testnet.maroo.io/tx/0x610ee30dd9f41159d589713525e00b01b2ab73c442968ff35f154761049a7adc) |
 | Block and time | `30374`, 2026-12-30 23:35:38 KST |
@@ -31,9 +63,9 @@ The script-level end-to-end flow was re-run on the current contract on [2026-12-
 
 The verified source on the explorer is identical to `OkrwConversionPool.sol` at that commit. Its only outbound payment function is `settleOutboundWithOwnerApproval`, which requires an owner's EIP-712 signature.
 
-## Settlement and replay
+### Settlement and replay, previous contract
 
-**Status: passed.** First run on the current contract, on 2026-12-30, with the repository's end-to-end script. The owner is [`0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA`](https://explorer-testnet.maroo.io/address/0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA).
+**Status: passed.** First run on the previous contract, on 2026-12-30, with the repository's end-to-end script. The owner is [`0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA`](https://explorer-testnet.maroo.io/address/0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA).
 
 | Step | Result | Evidence |
 | :--- | :--- | :--- |
@@ -49,9 +81,9 @@ The verified source on the explorer is identical to `OkrwConversionPool.sol` at 
 | Coordinator (pays gas) | 12.787525 tOKRW | 10.851166 tOKRW | 9.640945 tOKRW |
 | Owner points | 1000000 | 999980 | 999980 |
 
-## Settlement and replay, 2026-12-31 re-run
+### Settlement and replay, 2026-12-31 re-run
 
-**Status: passed (`ok: true`).** Run on 2026-12-31 on the current contract, chain ID `4100101`, from a checkout whose tree is identical to `main` at `c5d2594`:
+**Status: passed (`ok: true`).** Run on 2026-12-31 on the previous contract, chain ID `4100101`, from a checkout whose tree is identical to `main` at `c5d2594`:
 
 ```bash
 MAROO_CONVERSION_POOL_ADDRESS=0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF pnpm maroo:e2e --points 20
@@ -75,7 +107,7 @@ The owner is [`0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA`](https://explorer-tes
 | Coordinator (pays gas) | 9.640945 tOKRW | 7.704406 tOKRW | 6.494077 tOKRW |
 | Owner points | 1000000 | 999980 | 999980 |
 
-The pool now holds 0.6 tOKRW, which limits what the next run can pay out. `pnpm maroo:e2e` converts 200 points to 2 tOKRW by default and the MeshKit demo pays out 10 tOKRW, so both need the pool to be funded first. The conformance run also settles several conversions, so check the balance before running it.
+The previous pool held 0.6 tOKRW after the re-run. That balance does not apply to the current deployment. Check the funding of the pool you are using before running demos or conformance against it.
 
 ## Network
 
@@ -119,7 +151,7 @@ Every command except `pnpm build` and the dry run can send testnet transactions.
 `maroo:e2e` and `maroo:partner` have no built-in pool address. They use `MAROO_CONVERSION_POOL_ADDRESS`, from the shell or the env file, then the local record from `maroo:deploy`. To use the current pool, set it explicitly, and check that your env file does not still name the old contract:
 
 ```bash
-MAROO_CONVERSION_POOL_ADDRESS=0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF pnpm maroo:e2e --points 20   # 0.2 tOKRW
+MAROO_CONVERSION_POOL_ADDRESS=0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd pnpm maroo:e2e --points 20   # 0.2 tOKRW
 ```
 
 The scripts load keys from `~/.mobile-web3/maroo-testnet.env`, a file outside the repository. Never commit that file or paste a private key into this record. Use keys created only for this testnet.

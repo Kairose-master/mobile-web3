@@ -51,7 +51,7 @@ Text marked "informative", examples and notes are not normative. The JSON Schema
 - Identity verification, sanctions screening, tax or accounting.
 - Authentication of HTTP callers. Section 10.1.2 requires deployments to provide it but v1 does not standardize a mechanism.
 - Discovery of partners, or a global partner registry.
-- Wallet key recovery, and support for smart contract wallets. Version 1.0 supports externally owned accounts only.
+- Wallet key recovery and on-chain validation of counterfactual ERC-6492 signatures.
 - Legal or regulatory compliance. See [COMPLIANCE.md](./COMPLIANCE.md).
 
 ### 1.4 Implementation status
@@ -62,7 +62,7 @@ This section is informative and describes this repository at the time of writing
 | :--- | :--- |
 | Schemas, EIP-712 signing, mandates, webhook HMAC | Reference library in `packages/protocol`. State is in memory |
 | Partner HTTP API | Reference server in `packages/conformance`. Not deployable as is |
-| On-chain settlement | `OkrwConversionPool` verifies `OwnerApproval` for outbound conversions, on local chains and Maroo testnet only. Mandates, `Revocation` messages and owner-signed inbound conversions are not verified on-chain |
+| On-chain settlement | The `OkrwConversionPool` implementation verifies `OwnerApproval` for outbound conversions from registered EOAs and deployed ERC-1271 wallets. Mandates, `Revocation` messages and owner-signed inbound conversions are not verified on-chain |
 | MCP and A2A packages | Use the v1 EIP-712 owner approval envelope; do not claim partner HTTP conformance |
 | x402 v2 | Local native-coin demo, separate from owner approval |
 | ERC-8004 | Optional metadata only. The standard is a draft |
@@ -112,6 +112,10 @@ Registration is an out-of-band agreement. Before exchanging value, both parties 
 - A `partnerId` MUST NOT be reassigned to another entity, because it determines the signing domain.
 - `partnerIdHash` is `keccak256(utf8(partnerId))`. No trimming, case folding or Unicode normalization is applied.
 - The partner MUST establish which owner address belongs to each `userId` through an authenticated process. It MUST NOT learn this link from a conversion request.
+
+For outbound settlement, `OkrwConversionPool` maintains a partner-scoped registry: `(partnerIdHash, owner) -> accountIdHash`. A nonzero `bytes32` `accountIdHash` marks a registered owner. The issuer alone can assign a partner registrar with `setPartnerRegistrar`. The issuer or that partner's registrar can call `registerOwner`, `registerOwners` or `revokeOwner`; `isRegisteredOwner` reports whether the binding exists. `settleOutboundWithOwnerApproval` always checks the binding for the partner and owner named in the approval and reverts with `OwnerNotRegistered` if it is absent or revoked.
+
+The registry does not replace the partner's off-chain account and ledger checks. The pool does not check point balances or validate `quoteHash` against the partner's records. The issuer and registrar keys MUST be kept separate from the coordinator key.
 
 ### 3.2 Capability manifest
 
@@ -304,16 +308,20 @@ A revocation does not expire. It takes effect when the server accepts it. `revok
 
 ### 5.5 Signature schemes
 
-**`eip712`.** This is the only owner approval scheme. The signature is 65 bytes, `r || s || v`, over `keccak256(0x1901 || domainSeparator || hashStruct(message))`. To prevent malleable signatures, verifiers MUST:
+**`eip712`.** `OwnerApproval`, `DelegationMandate` and `Revocation` use the digest `keccak256(0x1901 || domainSeparator || hashStruct(message))`. In these JSON envelopes, `signature` MUST be a nonempty byte sequence encoded as `0x`-prefixed hex, with a maximum string length of 4096 characters including the prefix.
+
+**Externally owned accounts (EOAs).** The signature MUST be exactly 65 bytes, `r || s || v`. Verifiers MUST:
 
 - reject `s` greater than `0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0`;
 - reject `v` other than `27` or `28`;
 - reject a failed recovery or the zero address;
 - require the recovered address to equal `message.owner`.
 
-Verifiers MUST reject Ed25519 owner approvals. Ed25519 can still authenticate partner receipts with manifest-listed keys or protect A2A/MeshKit transport; neither use authorizes a conversion. v1 webhooks use HMAC-SHA256.
+**Smart contract wallets.** For a deployed ERC-1271 wallet, the verifier calls `isValidSignature(bytes32,bytes)` on the owner contract with the same EIP-712 digest and the wallet's variable-length signature. The call MUST succeed and return the magic value `0x1626ba7e`. The EOA byte-length, low-`s` and `v` rules do not apply to the wallet's signature bytes. The same domain, nonce, replay and expiry rules apply regardless of wallet type, including the rule that a `Revocation` does not expire.
 
-Mandates and revocations always use `eip712`.
+Off-chain, `@mobile-web3/protocol` supports ERC-1271 and counterfactual ERC-6492 verification through a `publicClient` supplied to `verifyOwnerApproval`, `verifyDelegationMandate` or `verifyRevocation`. `OkrwConversionPool` checks for deployed code at the owner address and supports ERC-1271, not ERC-6492 wrappers. To settle on-chain, first deploy the counterfactual wallet on the settlement chain, then submit a signature the deployed wallet accepts via ERC-1271.
+
+Verifiers MUST reject Ed25519 owner approvals. Ed25519 can still authenticate partner receipts with manifest-listed keys or protect A2A/MeshKit transport; neither use authorizes a conversion. v1 webhooks use HMAC-SHA256.
 
 ### 5.6 What the Owner Signer shows
 

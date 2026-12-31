@@ -53,10 +53,28 @@ export const EIP712_TYPES = {
   ],
 } as const;
 
+/** The part of a viem PublicClient needed to verify EOA, ERC-1271 and ERC-6492 signatures. */
+export interface TypedDataVerifier {
+  verifyTypedData(parameters: {
+    address: Address;
+    domain: Record<string, unknown>;
+    /** Record<string, readonly { name: string; type: string }[]>. Typed as any because viem's generic PublicClient is not assignable otherwise. */
+    types: any;
+    primaryType: string;
+    message: Record<string, unknown>;
+    signature: Hex;
+  }): Promise<boolean>;
+}
+
 export interface DomainParams {
   chainId: number;
   verifyingContract: Address;
   partnerId: string;
+  /**
+   * Client for the chain in chainId. Required to verify contract wallets. Without it,
+   * verification is offline and accepts only 65-byte EOA signatures.
+   */
+  publicClient?: TypedDataVerifier;
 }
 
 export interface VerifyOptions extends DomainParams {
@@ -211,7 +229,12 @@ const SECP256K1N_HALF = 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F
 
 /** SPEC.md section 5.5. The same rules as OkrwConversionPool, so both accept the same signatures. */
 function checkCanonicalSignature(signature: Hex): VerificationResult {
-  if (!/^0x[0-9a-fA-F]{130}$/.test(signature)) return invalid("MW3_INVALID_SIGNATURE", "Signature must be 65 bytes");
+  if (signature.length !== 132) {
+    return invalid(
+      "MW3_INVALID_SIGNATURE",
+      "EOA signature must be 65 bytes; pass publicClient to verify ERC-1271 contract wallet signatures",
+    );
+  }
   const s = BigInt(`0x${signature.slice(66, 130)}`);
   if (s === 0n || s > SECP256K1N_HALF) return invalid("MW3_INVALID_SIGNATURE", "Signature s is zero or not in the lower half order");
   const v = Number.parseInt(signature.slice(130), 16);
@@ -222,12 +245,25 @@ function checkCanonicalSignature(signature: Hex): VerificationResult {
 async function checkSigner(
   owner: Address,
   signature: Hex,
-  recover: () => Promise<Address>,
+  typedData: Omit<Parameters<TypedDataVerifier["verifyTypedData"]>[0], "address" | "signature">,
+  publicClient: TypedDataVerifier | undefined,
 ): Promise<VerificationResult> {
+  if (publicClient) {
+    try {
+      if ((await publicClient.verifyTypedData({ address: lower(owner), ...typedData, signature })) === true) {
+        return { valid: true };
+      }
+    } catch {
+      // Fail closed. The cause is not reported because RPC errors can contain the endpoint URL and its API key.
+      return invalid("MW3_INVALID_SIGNATURE", "Signature could not be verified: the wallet or RPC call failed");
+    }
+    return invalid("MW3_INVALID_SIGNATURE", "Signature is not valid for message.owner");
+  }
+
   const canonical = checkCanonicalSignature(signature);
   if (!canonical.valid) return canonical;
   try {
-    if (sameHex(await recover(), owner)) return { valid: true };
+    if (sameHex(await recoverTypedDataAddress({ ...typedData, signature }), owner)) return { valid: true };
   } catch {
     // Unrecoverable signatures and out-of-range uint256 values are invalid input.
   }
@@ -272,9 +308,7 @@ export async function verifyOwnerApproval(
   const nowSec = options.nowSec ?? Math.floor(Date.now() / 1000);
   if (!(message.deadline >= nowSec)) return invalid("MW3_APPROVAL_EXPIRED", "Approval deadline has passed");
 
-  return checkSigner(message.owner, signature, async () =>
-    recoverTypedDataAddress({ ...ownerApprovalTypedData(domain, message), signature }),
-  );
+  return checkSigner(message.owner, signature, ownerApprovalTypedData(domain, message), options.publicClient);
 }
 
 export async function signDelegationMandate(
@@ -305,9 +339,7 @@ export async function verifyDelegationMandate(
   const nowSec = options.nowSec ?? Math.floor(Date.now() / 1000);
   if (!(message.expiresAt >= nowSec)) return invalid("MW3_APPROVAL_EXPIRED", "Mandate has expired");
 
-  return checkSigner(message.owner, signature, async () =>
-    recoverTypedDataAddress({ ...delegationMandateTypedData(domain, message), signature }),
-  );
+  return checkSigner(message.owner, signature, delegationMandateTypedData(domain, message), options.publicClient);
 }
 
 export async function signRevocation(
@@ -341,7 +373,5 @@ export async function verifyRevocation(
   const domainResult = checkDomain(domain, options);
   if (!domainResult.valid) return domainResult;
 
-  return checkSigner(message.owner, signature, async () =>
-    recoverTypedDataAddress({ ...revocationTypedData(domain, message), signature }),
-  );
+  return checkSigner(message.owner, signature, revocationTypedData(domain, message), options.publicClient);
 }

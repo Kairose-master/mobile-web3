@@ -12,7 +12,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import type { Address, Hex } from "viem";
+import { keccak256, toHex, type Address, type Hex } from "viem";
 import {
   createInMemoryAccounts, createPartnerServer, DEMO_USER_ID, runConformanceSuite, TEST_ONLY_OWNER,
   type PartnerServer,
@@ -87,6 +87,10 @@ export async function startTestnetPartner(pool: Pool, users: Record<string, Addr
     capabilities: ["convert.outbound", "mandates", "revocations"],
     conformanceLevel: 1,
   };
+  // Provision only configured accounts, before either HTTP server accepts requests.
+  for (const [userId, owner] of Object.entries(users)) {
+    await pool.registerOwner(manifest.partnerIdHash, owner, keccak256(toHex(userId)));
+  }
 
   /** Settlement runs in the background, so clients see APPROVED first and poll for SETTLED. */
   function acceptApproval({ conversionId, approval }: ConversionRequest): void {
@@ -206,7 +210,7 @@ async function main(): Promise<void> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("--port must be between 0 and 65535");
 
   const env = loadEnv();
-  const pool = await openPool(await connect(env), poolAddress(env), signerOf(env, "coordinator").account);
+  const pool = await openPool(await connect(env), poolAddress(env), signerOf(env, "coordinator").account, () => signerOf(env, "deployer").account);
   const partner = await startTestnetPartner(pool, { [DEMO_USER_ID]: TEST_ONLY_OWNER.address }, port);
   const transactions = () =>
     partner.settlements.map(({ conversionId, txHash, blockNumber }) => ({

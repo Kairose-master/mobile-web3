@@ -14,6 +14,7 @@ import {
   buildConversionRequest,
   buildMandate,
   buildRevocation,
+  createErc1271VectorClient,
   createInMemoryAccounts,
   createPartnerServer,
   DEMO_PARTNER,
@@ -156,6 +157,10 @@ describe("test vectors", () => {
         "wrong-verifying-contract",
         "wrong-partner-id",
         "expired-approval",
+        "valid-erc1271-approval",
+        "erc1271-wrong-magic-value",
+        "erc1271-reverting-wallet",
+        "erc1271-eoa-regression",
         "replayed-nonce",
         "idempotency-replay",
         "idempotency-conflict",
@@ -187,9 +192,30 @@ describe("test vectors", () => {
 
   it.each(vectors.map((vector) => [vector.id, vector] as const))("%s", async (_id, vector) => {
     if (vector.kind === "http") return runSteps(vector.steps);
+    if (vector.kind === "erc1271-owner-approval") {
+      const options = { ...vector.options, publicClient: createErc1271VectorClient(vector) };
+      expect(await verifyOwnerApproval(vector.envelope, options)).toMatchObject(vector.expected);
+      return;
+    }
     const result =
       vector.kind === "owner-approval" ? await verifyOwnerApproval(vector.envelope, vector.options) : verifyWebhook(vector);
     expect(result).toMatchObject(vector.expected);
+  });
+});
+
+describe("ERC-1271 vectors", () => {
+  const vector = vectors.find((v) => v.kind === "erc1271-owner-approval" && v.id === "valid-erc1271-approval");
+  if (vector?.kind !== "erc1271-owner-approval") throw new Error("Missing vector");
+  const options = { ...vector.options, publicClient: createErc1271VectorClient(vector) };
+
+  it("bind the wallet signature to the signed message", async () => {
+    const { envelope } = vector;
+    const message = { ...envelope.message, amountOut: `${envelope.message.amountOut}0` };
+    expect(await verifyOwnerApproval({ ...envelope, message }, options)).toMatchObject({ code: "MW3_INVALID_SIGNATURE" });
+  });
+
+  it("need a publicClient", async () => {
+    expect(await verifyOwnerApproval(vector.envelope, vector.options)).toMatchObject({ code: "MW3_INVALID_SIGNATURE" });
   });
 });
 

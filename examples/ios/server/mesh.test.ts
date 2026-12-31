@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
+import { keccak256, toHex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { DEMO_USER_ID } from "../../../packages/conformance/dist/index.js";
 import { signOwnerApproval, type OwnerApprovalEnvelope } from "../../../packages/protocol/dist/index.js";
@@ -15,13 +16,15 @@ test("MeshKit ingress keeps wallet approval, idempotent retry and chain replay s
   const owner = privateKeyToAccount(privateKey).address;
   const settlements: OwnerApprovalEnvelope[] = [];
   const replays: OwnerApprovalEnvelope[] = [];
+  const registrations: Parameters<Chain["registerOwner"]>[] = [];
   const chain: Chain = {
     rpcUrl: "unused", chainId: 31337, contract: "0x0000000000000000000000000000000000000001",
     balanceOf: async () => 0n,
+    async registerOwner(...args) { registrations.push(args); },
     async settle(approval) { settlements.push(approval); return { txHash, blockNumber: 3n }; },
     async replay(approval) { replays.push(approval); return { txHash: replayTxHash, error: "NonceAlreadyUsed" }; },
   };
-  const glue = await createGlue(chain, { meshkit: true });
+  const glue = await createGlue(chain, { meshkit: true, trustedOwner: owner });
   try {
     await new Promise<void>((resolve, reject) => {
       glue.server.once("error", reject);
@@ -39,7 +42,10 @@ test("MeshKit ingress keeps wallet approval, idempotent retry and chain replay s
     }
 
     const manifest = await call("/v1/manifest", 200);
+    await call("/demo/register", 403, { owner: chain.contract });
+    assert.deepEqual(registrations, []);
     await call("/demo/register", 200, { owner });
+    assert.deepEqual(registrations, [[manifest.partnerIdHash, owner, keccak256(toHex(DEMO_USER_ID))]]);
     for (const path of ["request", "submit", "replay"]) await call(`/demo/${path}`, 404, {});
     const quote = await call("/v1/quotes", 201, {
       protocolVersion: manifest.protocolVersion, partnerId: manifest.partnerId,

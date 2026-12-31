@@ -1,5 +1,6 @@
 import { ConversionCoordinator, ReceiptIssuer, createHanbyeolCardApp, createStarlightQuestApp, ONE_OKRW_WEI, type OkrwPoolSettler, type PartnerValueApp } from "@mobile-web3/app2app";
 import { ApprovalVerifier, PolicyEngine, SIMULATION_APPROVAL_DEPLOYMENT, type SpendingLimits } from "@mobile-web3/policy-ifc";
+import type { TypedDataVerifier } from "@mobile-web3/protocol";
 import { randomBytes } from "node:crypto";
 
 type Addr = `0x${string}`;
@@ -60,6 +61,8 @@ export interface LocalSimulationOptions {
   initialPoolOkrw?: bigint;
   /** Pinned owner EVM address. When omitted, conversions are disabled. */
   ownerAddress?: Addr;
+  /** Client for the approval chain. Required when ownerAddress is an ERC-1271 contract wallet. */
+  publicClient?: TypedDataVerifier;
   /** Quote lifetime in seconds, 1..MAX_QUOTE_TTL_SEC. Defaults to DEFAULT_QUOTE_TTL_SEC. */
   quoteTtlSec?: number;
 }
@@ -84,7 +87,9 @@ function setQuoteTtl(app: PartnerValueApp, ttlSec: number): void {
 export function createLocalSimulationRuntime(opts: LocalSimulationOptions = {}): LocalSimulationRuntime {
   const quoteTtlSec = opts.quoteTtlSec ?? DEFAULT_QUOTE_TTL_SEC;
   if (!Number.isInteger(quoteTtlSec) || quoteTtlSec < 1 || quoteTtlSec > MAX_QUOTE_TTL_SEC) throw new Error(`quoteTtlSec must be an integer from 1 to ${MAX_QUOTE_TTL_SEC}`);
-  const ownerAuthority = opts.ownerAddress === undefined ? undefined : new ApprovalVerifier({ ownerAddress: opts.ownerAddress, deployment: SIMULATION_APPROVAL_DEPLOYMENT });
+  // ApprovalVerifier passes every deployment field to verifyOwnerApproval, including publicClient.
+  const deployment = { ...SIMULATION_APPROVAL_DEPLOYMENT, ...(opts.publicClient && { publicClient: opts.publicClient }) };
+  const ownerAuthority = opts.ownerAddress === undefined ? undefined : new ApprovalVerifier({ ownerAddress: opts.ownerAddress, deployment });
   const policy = new PolicyEngine({ authority: ownerAuthority, spendingLimits: opts.spendingLimits ?? { maxPerTxOkrwMinor: 100_000n * ONE_OKRW_WEI, maxPerPeriodOkrwMinor: 500_000n * ONE_OKRW_WEI } });
   const settler = new LocalOkrwSimulatorSettler();
   const userWallet = opts.userWallet ?? (`0x${"a1".repeat(20)}` as Addr);

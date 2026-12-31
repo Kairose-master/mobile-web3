@@ -12,6 +12,7 @@ import {
   createWalletClient,
   http,
   parseEther,
+  zeroHash,
   type Abi,
   type Address,
   type Hex,
@@ -47,6 +48,7 @@ export interface Chain {
   chainId: number;
   contract: Address;
   balanceOf(address: Address): Promise<bigint>;
+  registerOwner(partnerIdHash: Hex, owner: Address, accountIdHash: Hex): Promise<void>;
   settle(approval: OwnerApprovalEnvelope): Promise<Settled>;
   replay(approval: OwnerApprovalEnvelope): Promise<ReplayResult>;
 }
@@ -60,7 +62,10 @@ function loadArtifact(): { abi: Abi; bytecode: Hex } {
   const read = () => {
     if (!existsSync(ARTIFACT)) return undefined;
     const { abi, bytecode } = JSON.parse(readFileSync(ARTIFACT, "utf8")) as { abi: Abi; bytecode: { object: Hex } };
-    return abi.some((item) => item.type === "function" && item.name === SETTLE) ? { abi, bytecode: bytecode.object } : undefined;
+    const functions = new Set(abi.flatMap((item) => item.type === "function" ? [item.name] : []));
+    return [SETTLE, "registerOwner", "registeredOwnerAccount"].every((name) => functions.has(name))
+      ? { abi, bytecode: bytecode.object }
+      : undefined;
   };
   const existing = read();
   if (existing) return existing;
@@ -152,11 +157,29 @@ export async function startChain(onAnvil: (child: ChildProcess) => void): Promis
     };
   };
 
+  // Serialize the issuer's read/write sequence so concurrent retries don't both register.
+  let registrations = Promise.resolve();
+
   return {
     rpcUrl,
     chainId: foundry.id,
     contract,
     balanceOf: (address) => client.getBalance({ address: address.toLowerCase() as Address }),
+
+    registerOwner(partnerIdHash, owner, accountIdHash) {
+      const done = registrations.then(async () => {
+        const read = {
+          address: contract, abi, functionName: "registeredOwnerAccount", args: [partnerIdHash, owner.toLowerCase() as Address],
+        };
+        const existing = await client.readContract(read);
+        if (existing === accountIdHash) return;
+        if (existing !== zeroHash) throw new Error("Owner is already registered to a different demo account");
+        await confirm(await issuerWallet.writeContract({ ...read, functionName: "registerOwner", args: [...read.args, accountIdHash] }));
+        if (await client.readContract(read) !== accountIdHash) throw new Error("Owner registration was not recorded");
+      });
+      registrations = done.catch(() => undefined);
+      return done;
+    },
 
     async settle(approval) {
       const call = settleCall(approval);

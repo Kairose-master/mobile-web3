@@ -3,10 +3,13 @@
 From the repository root: pnpm test:meshkit
 """
 
+import http.client
 import json
 import os
 import re
 import secrets
+import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -15,10 +18,13 @@ import time
 import unittest
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
@@ -40,6 +46,8 @@ if not (REPO_ROOT / "packages/conformance/dist/index.js").exists():
     skip_all("packages/conformance is not built; run pnpm build")
 
 from meshkit import mcpv2
+from meshkit.receipt import verify_receipt
+from meshkit.request import MeshRequest
 from meshkit.trust import MeshValidationError
 
 import mesh_ids as ids
@@ -92,6 +100,7 @@ class Process:
         raise RuntimeError(f"no '{label}' from server:\n{self.output()}")
 
     def stop(self) -> None:
+        """Safe to call twice."""
         self._process.terminate()
         try:
             self._process.wait(timeout=5)
@@ -331,6 +340,167 @@ class NonceStoreTest(unittest.TestCase):
         self.assertFalse(store.reserve_nonce("app", "key", "nonce"))
         age(61)
         self.assertTrue(store.reserve_nonce("app", "key", "nonce"))
+
+
+class RecordingPartner(ThreadingHTTPServer):
+    """Forwards to the real partner and records every request that the adapter sends it."""
+
+    daemon_threads = True
+
+    def __init__(self, partner_url: str):
+        self.partner = urlsplit(partner_url)
+        self.requests: list[tuple[str, str]] = []
+        super().__init__(("127.0.0.1", 0), RecordingHandler)
+        self.url = f"http://127.0.0.1:{self.server_port}"
+
+
+class RecordingHandler(BaseHTTPRequestHandler):
+    server: RecordingPartner
+
+    def forward(self) -> None:
+        self.server.requests.append((self.command, self.path))
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        with closing(http.client.HTTPConnection(self.server.partner.hostname, self.server.partner.port, timeout=30)) as partner:
+            partner.request(self.command, self.path, body, dict(self.headers.items()))
+            response = partner.getresponse()
+            data = response.read()
+        self.send_response(response.status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    do_GET = do_POST = forward
+
+    def log_message(self, *_args):
+        pass
+
+
+def capture(seed: bytes, receipt_key: str, capability: str, payload: dict[str, str]) -> tuple[MeshRequest, bytes]:
+    """Signs a call and returns it with the exact HTTP bytes MeshCaller sends. No adapter sees it."""
+    with socket.create_server(("127.0.0.1", 0)) as listener, ThreadPoolExecutor(1) as pool:
+        listener.settimeout(10)
+
+        def read_request() -> bytes:
+            connection, _ = listener.accept()
+            connection.settimeout(10)
+            with connection, connection.makefile("rb") as stream:
+                head = b""
+                while not head.endswith(b"\r\n\r\n"):
+                    line = stream.readline()
+                    if not line:
+                        raise ConnectionError("incomplete request")
+                    head += line
+                length = int(re.search(rb"(?im)^content-length: *(\d+)", head).group(1))
+                return head + stream.read(length)
+
+        wire = pool.submit(read_request)
+        caller = MeshCaller(f"http://127.0.0.1:{listener.getsockname()[1]}", receipt_key, seed)
+        request = caller.sign(capability, payload)
+        try:
+            caller.send(request)
+        except (OSError, http.client.HTTPException):
+            pass  # Expected: the listener never answers.
+        return request, wire.result()
+
+
+def send_bytes(adapter: Process, wire: bytes) -> tuple[int, dict]:
+    """Sends captured bytes unchanged and returns the HTTP status and JSON body."""
+    url = urlsplit(adapter.read_value("MeshKit adapter"))
+    with socket.create_connection((url.hostname, url.port), timeout=60) as connection:
+        connection.sendall(wire)
+        with closing(http.client.HTTPResponse(connection, method="POST")) as response:
+            response.begin()
+            return response.status, json.loads(response.read())
+
+
+class EnvelopeReplayTest(unittest.TestCase):
+    """Replays captured HTTP bytes. MeshKit's nonce check must stop them before the partner."""
+
+    def setUp(self):
+        self.partner = RecordingPartner(start_partner(type(self)))
+        threading.Thread(target=self.partner.serve_forever, daemon=True).start()
+        self.addCleanup(self.partner.server_close)
+        self.addCleanup(self.partner.shutdown)
+        self.directory = temporary_directory(self)
+        self.db = self.directory / "nonces.sqlite3"
+        self.seed = secrets.token_bytes(32)
+
+    def start(self, db: Path) -> Process:
+        adapter = start_adapter(self.partner.url, db, "--caller-public-key", public_key_base64(self.seed))
+        self.addCleanup(adapter.stop)
+        adapter.read_value("Receipt public key")  # Ready.
+        return adapter
+
+    def stored_nonces(self, nonce: str) -> list[tuple]:
+        with closing(sqlite3.connect(self.db, timeout=10)) as db:
+            return db.execute("SELECT app_id, key_id, reserved_at FROM nonces WHERE nonce = ?", (nonce,)).fetchall()
+
+    def assert_accepted(self, adapter: Process, request: MeshRequest, wire: bytes):
+        http_status, response = send_bytes(adapter, wire)
+        self.assertEqual(http_status, 200)
+        self.assertNotIn("error", response)
+        trust = connect(adapter, self.seed)._receipt_trust
+        receipt = verify_receipt(mcpv2.extract_mesh_receipt(response), trust, request=request)
+        self.assertEqual(receipt.status, "completed", receipt.result)
+        return receipt
+
+    def assert_replay_stopped(self, adapter: Process, request: MeshRequest, wire: bytes) -> None:
+        requests, stored = list(self.partner.requests), self.stored_nonces(request.nonce)
+        http_status, response = send_bytes(adapter, wire)
+        # MeshKit reports trust failures as JSON-RPC errors, so the HTTP status is 200.
+        self.assertEqual(http_status, 200)
+        self.assertEqual(
+            response,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "error": {
+                    "code": -32602,
+                    "message": f"replay detected for nonce: {request.nonce}",
+                    "data": {"meshkit": {"code": "replay_detected"}},
+                },
+            },
+        )
+        self.assertEqual(self.partner.requests, requests, "the replay reached the partner")
+        self.assertEqual(self.stored_nonces(request.nonce), stored)
+
+    def check(self, adapter: Process, capability: str, payload: dict[str, str], endpoint: tuple[str, str]) -> None:
+        request, wire = capture(self.seed, adapter.read_value("Receipt public key"), capability, payload)
+        self.assertTrue(wire.startswith(b"POST / HTTP/1.1\r\n"))
+        self.assertEqual(self.stored_nonces(request.nonce), [])
+
+        before = self.partner.requests.count(endpoint)
+        first = self.assert_accepted(adapter, request, wire)
+        self.assertEqual(self.partner.requests.count(endpoint), before + 1)
+        stored = self.stored_nonces(request.nonce)
+        self.assertEqual([row[:2] for row in stored], [(ids.CALLER_APP_ID, ids.CALLER_KEY_ID)])
+
+        self.assert_replay_stopped(adapter, request, wire)
+        adapter.stop()
+        restarted = self.start(self.db)
+        self.assertEqual(self.stored_nonces(request.nonce), stored)
+        self.assert_replay_stopped(restarted, request, wire)
+
+        # Control: with an empty database the same bytes are accepted and reach the partner,
+        # so only the stored nonce stopped the replays above.
+        control = self.start(self.directory / "empty.sqlite3")
+        again = self.assert_accepted(control, request, wire)
+        self.assertEqual(self.partner.requests.count(endpoint), before + 2)
+        if capability == ids.CONVERT:
+            # The partner treats it as an idempotent retry, not as a replay.
+            self.assertEqual(again.result["receipt_id"], first.result["receipt_id"])
+
+    def quote_payload(self) -> dict[str, str]:
+        return {"user_id": "user-demo", "direction": "outbound", "amount_in": str(AMOUNT)}
+
+    def test_replayed_quote_never_reaches_the_partner(self):
+        self.check(self.start(self.db), ids.QUOTE, self.quote_payload(), ("POST", "/v1/quotes"))
+
+    def test_replayed_conversion_never_reaches_the_partner(self):
+        adapter = self.start(self.db)
+        quote = connect(adapter, self.seed).call(ids.QUOTE, self.quote_payload()).result["quote_json"]
+        self.check(adapter, ids.CONVERT, convert_payload(ask_owner(quote)), ("POST", "/v1/conversions"))
 
 
 class AccessTest(unittest.TestCase):

@@ -1,14 +1,14 @@
 # Security model
 
-::: warning Pending security update — not implemented
-An on-chain owner registry and ERC-1271 smart-wallet signature verification for owner approvals are pending. The current outbound contract has neither. It verifies v1 EIP-712 approvals signed by externally owned accounts (EOAs).
-:::
-
 ## What the pool verifies today
 
-`OkrwConversionPool` only accepts an outbound settlement call from the configured coordinator. It checks that the EIP-712 signer is the owner named in the approval, and refuses a used owner nonce or conversion ID. Signed terms cannot be changed after approval. The domain binds the approval to the chain and contract, and partner-specific data binds it to the partner. The partner checks the stored quote and request before settlement.
+`OkrwConversionPool` only accepts an outbound settlement call from the configured coordinator. It verifies the EIP-712 approval against the named owner's address: EOA signatures use ECDSA, and smart-wallet signatures are checked via OpenZeppelin `SignatureChecker` using ERC-1271. It rejects expired approvals, used owner nonces and duplicate conversion IDs. The signature covers the settlement terms, and its domain binds the approval to the chain, pool and partner.
 
-The pool **does not know which owner belongs to a partner's user**. It trusts the coordinator to submit only the right owner's approval. A compromised coordinator therefore threatens pool liquidity even if the original owner's key stays safe. Never make the coordinator key available to the agent.
+The issuer assigns a registrar per partner with `setPartnerRegistrar`. The issuer or that partner's registrar can add one wallet with `registerOwner`, add several with `registerOwners`, or remove one with `revokeOwner`. `isRegisteredOwner` reports membership. `settleOutboundWithOwnerApproval` reverts with `OwnerNotRegistered` if the owner is not registered for that partner.
+
+## What the pool cannot verify
+
+Registration binds a wallet to a partner and an account ID hash, but does not prove which partner user controls the wallet or whether a quote matches the partner's records. Those mappings, quote checks and point balances remain off-chain. Settlement still depends on coordinator availability and key security, and on the issuer and registrars maintaining correct registrations. Never give the coordinator key to the agent.
 
 ## Separate the signer
 
@@ -19,4 +19,4 @@ The pool **does not know which owner belongs to a partner's user**. It trusts th
 
 Inbound approvals are verified off-chain; the on-chain deposit is the owner's on-chain act. The separate x402 demo does not use this owner approval flow. Ed25519 transport and receipt signatures do not authorize value movement.
 
-This prototype has not been externally audited. Conformance is not an audit. Use neither mainnet nor real funds. Read the [v1 threat model](https://github.com/Kairose-master/mobile-web3/blob/main/docs/spec/v1/SECURITY.md), [contract source at the documented baseline](https://github.com/Kairose-master/mobile-web3/blob/c5d25942294464d09c961c654df33ae2b5e9fdcc/contracts/src/OkrwConversionPool.sol) and [vulnerability reporting policy](https://github.com/Kairose-master/mobile-web3/blob/main/SECURITY.md).
+This prototype has not been externally audited. Conformance is not an audit. Use neither mainnet nor real funds. Read the [v1 threat model](https://github.com/Kairose-master/mobile-web3/blob/main/docs/spec/v1/SECURITY.md), [hardened contract source](https://github.com/Kairose-master/mobile-web3/blob/dbb2db8c6ab0ae0c32f3f602a11c862f8ab1f04f/contracts/src/OkrwConversionPool.sol) and [vulnerability reporting policy](https://github.com/Kairose-master/mobile-web3/blob/main/SECURITY.md).

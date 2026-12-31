@@ -15,6 +15,8 @@ import {
   http,
   isAddress,
   keccak256,
+  zeroAddress,
+  zeroHash,
   type Address,
   type Hex,
   type TransactionReceipt,
@@ -200,13 +202,27 @@ export async function connect(env: Env) {
 
 export type Pool = Awaited<ReturnType<typeof openPool>>;
 
-export async function openPool(chain: Chain, address: Address, coordinator: PrivateKeyAccount) {
+// Read the actual binding, not just membership, so an existing owner cannot silently
+// be associated with a different demo account.
+const registeredAccount = (client: Chain["client"], address: Address, partnerIdHash: Hex, owner: Address) =>
+  client.readContract({ address, abi: POOL_ABI, functionName: "registeredOwnerAccount", args: [partnerIdHash, getAddress(owner)] });
+
+export async function assertOwnerRegistry(chain: Chain, address: Address): Promise<void> {
+  try {
+    await registeredAccount(chain.client, address, zeroHash, zeroAddress);
+  } catch (cause) {
+    throw new Error(`Cannot read the owner registry at ${address}. For a legacy pool, deploy with pnpm maroo:deploy --new`, { cause });
+  }
+}
+
+export async function openPool(chain: Chain, address: Address, coordinator: PrivateKeyAccount, getRegistrar: () => PrivateKeyAccount) {
   const { client, send } = chain;
   const contract = { address, abi: POOL_ABI } as const;
   const code = await client.getCode({ address });
   if (!code || code === "0x") throw new Error(`No contract at ${address} on this chain`);
   const onChain = await client.readContract({ ...contract, functionName: "coordinator" });
   if (getAddress(onChain) !== coordinator.address) throw new Error(`The pool's coordinator is ${onChain}, not ${coordinator.address}`);
+  await assertOwnerRegistry(chain, address);
 
   const settleCall = ({ message: m, signature }: OwnerApprovalEnvelope) => {
     // viem rejects mixed-case addresses with a bad checksum. Lowercase encodes the same.
@@ -281,8 +297,13 @@ export async function openPool(chain: Chain, address: Address, coordinator: Priv
     return { conversionId: approval.message.conversionId, txHash, blockNumber, gasLimit };
   }
 
-  // One settlement at a time, so two transactions never pick the same account nonce.
+  // Serialize writes so even calls using the same signer never pick the same nonce.
   let queue: Promise<unknown> = Promise.resolve();
+  function enqueue<T>(write: () => Promise<T>): Promise<T> {
+    const result = queue.then(write);
+    queue = result.catch(() => undefined);
+    return result;
+  }
 
   return {
     address,
@@ -291,18 +312,31 @@ export async function openPool(chain: Chain, address: Address, coordinator: Priv
     maxPerTx: () => client.readContract({ ...contract, functionName: "maxPerTx" }),
     available: () => client.readContract({ ...contract, functionName: "availablePoolBalance" }),
 
+    registerOwner(partnerIdHash: Hex, owner: Address, accountIdHash: Hex): Promise<void> {
+      return enqueue(async () => {
+        const read = () => registeredAccount(client, address, partnerIdHash, owner);
+        const existing = await read();
+        if (existing === accountIdHash) return;
+        if (existing !== zeroHash) throw new Error("Owner is already registered to a different demo account");
+        const data = encodeFunctionData({ ...contract, functionName: "registerOwner", args: [partnerIdHash, getAddress(owner), accountIdHash] });
+        const { receipt } = await send(getRegistrar(), { to: address, data });
+        if (receipt.status !== "success") throw new Error(`Owner registration reverted: ${receipt.transactionHash}`);
+        if (await read() !== accountIdHash) throw new Error("Owner registration was not recorded");
+      });
+    },
+
     /** Rejects only when no tOKRW moved. Resolves an unknown outcome before returning. */
     settle(approval: OwnerApprovalEnvelope): Promise<Settlement> {
-      const result = queue.then(() => settleNow(approval));
-      queue = result.catch(() => undefined);
-      return result;
+      return enqueue(() => settleNow(approval));
     },
 
     /** Sends an approval that the contract must refuse, with a fixed gas limit so that it is mined. */
     async replay(approval: OwnerApprovalEnvelope, gas: bigint): Promise<{ receipt: TransactionReceipt; error: string | null }> {
-      const { receipt } = await send(coordinator, { to: address, data: encodeFunctionData(settleCall(approval)), gas });
-      // Receipts carry no revert data, so the error name comes from repeating the call.
-      return { receipt, error: await refusal(approval) };
+      return enqueue(async () => {
+        const { receipt } = await send(coordinator, { to: address, data: encodeFunctionData(settleCall(approval)), gas });
+        // Receipts carry no revert data, so the error name comes from repeating the call.
+        return { receipt, error: await refusal(approval) };
+      });
     },
   };
 }

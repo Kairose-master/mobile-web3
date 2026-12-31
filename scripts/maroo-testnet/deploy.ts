@@ -16,7 +16,7 @@ import {
 import type { PrivateKeyAccount } from "viem/accounts";
 import { MAROO_TESTNET, OKRW_CONVERSION_POOL_ABI } from "../../packages/web3-settlement/dist/index.js";
 import {
-  addressOf, connect, deploymentFile, errorText, explorerAddress, explorerTx, loadEnv, log, okrw, readDeployment, REPO_ROOT, signerOf,
+  addressOf, assertOwnerRegistry, connect, deploymentFile, errorText, explorerAddress, explorerTx, loadEnv, log, okrw, readDeployment, REPO_ROOT, signerOf,
   type Chain, type Deployment, type RecordedTx, type TxRequest,
 } from "./chain.js";
 
@@ -201,6 +201,7 @@ async function main(): Promise<void> {
   if (!record.deploy.block) save({ ...record, deploy: { ...record.deploy, block: deployBlock } });
   const code = await chain.client.getCode({ address: record.contract });
   if (!code || code === "0x") throw new Error(`No contract code at ${record.contract}. Use --new if the testnet was reset`);
+  await assertOwnerRegistry(chain, record.contract);
   log(`Pool: ${explorerAddress(record.contract)}`);
 
   async function payment(step: "fund" | "coordinatorGas", amount: bigint, tx: TxRequest): Promise<void> {

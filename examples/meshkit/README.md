@@ -38,9 +38,9 @@ The tests also cover an approval forged with the agent's key, which the partner 
 
 ## Maroo testnet run
 
-`pnpm demo:meshkit:maroo` (or `bash examples/meshkit/run.sh --maroo`) replaces the example partner with [`scripts/maroo-testnet/partner-testnet.ts`](../../scripts/maroo-testnet/partner-testnet.ts), on a free loopback port. That partner pays 1,000 points out as 10 tOKRW from the pool [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF) on chain 4100101. It needs the pool coordinator's key in `~/.mobile-web3/maroo-testnet.env`, and every run spends testnet tOKRW.
+`pnpm demo:meshkit:maroo` (or `bash examples/meshkit/run.sh --maroo`) replaces the example partner with [`scripts/maroo-testnet/partner-testnet.ts`](../../scripts/maroo-testnet/partner-testnet.ts), on a free loopback port. That partner pays 1,000 points out as 10 tOKRW from the pool on chain 4100101. Configure it to use the hardened pool [`0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd`](https://explorer-testnet.maroo.io/address/0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd), which requires partner owner registration and supports ERC-1271 approvals. It needs the pool coordinator's key in `~/.mobile-web3/maroo-testnet.env`, and every run spends testnet tOKRW.
 
-> **Fund the pool first.** Each run pays out 10 tOKRW. This pool held 0.6 tOKRW after its test run on 2026-12-31, so a run fails until the issuer adds more. This demo has not been run on this pool.
+> **Check the pool balance first.** Each run pays out 10 tOKRW. The hardened pool held 99.8 tOKRW after its 2026-12-31 KST script run; the previous pool held 0.6 tOKRW after its own re-run. See the [deployment record](../../docs/deployments/maroo-testnet.md). The MeshKit demo has not been run on the hardened pool.
 
 The flow differs from the table above in two places:
 
@@ -73,6 +73,21 @@ The tOKRW goes to a public Anvil address, so anyone can take it.
 - **MeshKit's consent flag is not used.** `user_approved` is `False` for every capability. MeshKit's built-in `spend:money` risk requires that flag, so the adapter uses its own risk labels instead. As a result, MeshKit's budget check is not used either; limits belong to the partner.
 - **Caller keys are pinned at startup.** This example has no signed app registry, so the operator passes each agent's public key to the adapter.
 - **The wallet pins the partner.** `owner_sign.ts` takes the chain ID and contract from its own configuration, not from the agent. `--maroo` selects the wallet's pinned Maroo entry. The wallet refuses quotes from any other partner and recomputes the quote hash before signing.
+
+### Two replay defenses
+
+Each layer has its own nonce and stops a different replay:
+
+| | MeshKit envelope nonce | EIP-712 `OwnerApproval` nonce |
+| :--- | :--- | :--- |
+| Stops | The same signed MeshKit request sent again | The same owner approval used again, even in a new MeshKit request |
+| Enforced by | `partner_mesh_server.py`, with SQLite, **before** it calls the partner | The partner server, and on-chain `OkrwConversionPool.usedOwnerNonces` |
+| Error | `replay_detected` | `MW3_NONCE_REPLAY` from the partner; `NonceAlreadyUsed` from the contract |
+| Exercised by | `EnvelopeReplayTest` in [`test_meshkit_adapter.py`](./test_meshkit_adapter.py) | Step e above, and **Try replay** in the [iOS demo](../ios/) |
+
+`EnvelopeReplayTest` captures the exact HTTP bytes of a signed quote and a signed conversion, then sends them again, both to the same adapter and after a restart with the same database. Each replay is rejected and the partner receives no request. The rejection is a JSON-RPC error (`-32602`) with HTTP status 200.
+
+**Try replay** does not test the envelope nonce. It reuses the owner's approval, and any MeshKit request that carries it is newly signed with a fresh nonce.
 
 ## Capabilities
 
