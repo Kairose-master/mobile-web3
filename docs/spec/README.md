@@ -16,6 +16,7 @@ Specifications for the Mobile-Web3 App2App Protocol, which lets AI agents reques
 | [SPEC.ko.md](./v1/SPEC.ko.md) | Korean summary and integrator guide | Informative |
 | [SECURITY.md](./v1/SECURITY.md) | Threat model and privacy considerations | Informative |
 | [COMPLIANCE.md](./v1/COMPLIANCE.md) | Technical hooks to review with legal counsel. Not legal advice | Informative |
+| [extensions/](./extensions/README.md) | Proposed A2A, AP2 and MCP extensions and the conformance test profile | Discussion drafts |
 
 If a translation or summary differs from SPEC.md, SPEC.md applies.
 
