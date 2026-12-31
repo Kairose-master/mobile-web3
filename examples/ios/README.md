@@ -77,20 +77,20 @@ You also need:
 
 - [Ollama](https://ollama.com) with `qwen2.5:3b`, or another OpenAI-compatible endpoint
 - `~/.mobile-web3/maroo-testnet.env` with mode `600`, containing `MAROO_COORDINATOR_ADDRESS` and `MAROO_COORDINATOR_PRIVATE_KEY`. The account must be the pool's coordinator and hold tOKRW for gas
-- Enough tOKRW in the pool. The default pool, [`0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd`](https://explorer-testnet.maroo.io/address/0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd), held 99.8 tOKRW after end-to-end testing on 2026-12-31 KST. Check its balance before running the demo
+- Enough tOKRW in the pool. The default pool, [`0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF`](https://explorer-testnet.maroo.io/address/0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF), held 98.9 tOKRW after the recorded testnet runs. Check its balance before running the demo.
 
-The server picks the pool in this order: `MAROO_CONVERSION_POOL_ADDRESS`, from the shell or the env file; the local record from `pnpm maroo:deploy`; then the default pool above. An older setting can still select the [retired contract](../../docs/deployments/maroo-testnet.md#old-contract-retired), so the command below sets the address explicitly.
+The server picks the pool in this order: `MAROO_CONVERSION_POOL_ADDRESS`, from the shell or the env file; the local record from `pnpm maroo:deploy`; then the default pool above. An older setting can still select a [superseded or retired pool](../../docs/deployments/maroo-testnet.md), so the command below sets the address explicitly.
 
 Stop any other demo that uses port 8788, then run:
 
 ```bash
 ollama pull qwen2.5:3b
 pnpm install && pnpm build
-MAROO_CONVERSION_POOL_ADDRESS=0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd \
+MAROO_CONVERSION_POOL_ADDRESS=0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF \
   pnpm demo:llm-agent --network maroo
 ```
 
-Check that the server prints `contract=0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd`.
+Check that the server prints `contract=0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF`.
 
 In a second terminal, choose an iOS 17 or later simulator and install both apps:
 

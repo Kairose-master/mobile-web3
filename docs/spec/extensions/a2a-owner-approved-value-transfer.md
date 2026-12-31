@@ -191,7 +191,7 @@ Upon reaching a terminal state (`SETTLED`, `CANCELED`, `EXPIRED`, `RELEASED`, `R
 - **Extension URI:** The reference implementation declares `https://github.com/Kairose-master/mobile-web3/blob/main/docs/spec/v1/SPEC.md` as its default URI in `AgentCard.capabilities.extensions`. The Agent Card option `specUrl` can override this value. The default URI is an identifier; this document records the proposed A2A extension.
 - **A2A Binding:** `packages/a2a/src/agent-card.ts`, `packages/a2a/src/conversion-agent.ts`, `packages/a2a/src/security.ts` (supports A2A v1.0 & v0.3 JSON-RPC via `@a2a-js/sdk`)
 - **EIP-712 & State Machine:** `packages/protocol/src/eip712.ts`, `packages/protocol/src/state-machine.ts`, `packages/protocol/src/constants.ts`
-- **On-Chain Settlement Contract:** `contracts/src/OkrwConversionPool.sol` (`settleOutboundWithOwnerApproval`, `verifyOwnerApproval`, `revokeNonce`, `registerOwner`, `revokeOwner`, `isRegisteredOwner`; ERC-1271 via OpenZeppelin `SignatureChecker`; verified on Maroo testnet at `0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd`)
+- **On-Chain Settlement Contract:** `contracts/src/OkrwConversionPool.sol` (`settleOutboundWithOwnerApproval`, `verifyOwnerApproval`, `revokeNonce`, `registerOwner`, `revokeOwner`, `isRegisteredOwner`; ERC-1271 via OpenZeppelin `SignatureChecker`). The current Maroo testnet pool was built from `e7e1287` and is source-verified at [`0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF`](https://explorer-testnet.maroo.io/address/0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF).
 - **Conformance Suite:** `packages/conformance` (26 automated HTTP checks + 23 deterministic signed test vectors including 5 ERC-1271 vectors) + Foundry unit/fuzz/invariant tests (`contracts/test/`)
 
 ---

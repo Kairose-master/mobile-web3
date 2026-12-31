@@ -26,7 +26,7 @@ export interface AgentChain extends Chain {
   stop?(): void;
 }
 
-const DEFAULT_MAROO_POOL: Address = "0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd";
+const DEFAULT_MAROO_POOL: Address = "0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF";
 
 export async function connectAgentChain(network: NetworkKind, rpcUrl?: string): Promise<AgentChain> {
   if (network === "anvil") {

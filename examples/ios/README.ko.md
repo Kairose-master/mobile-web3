@@ -77,20 +77,20 @@ pnpm demo:ios --manual --record out.mp4
 
 - `qwen2.5:3b`를 받은 [Ollama](https://ollama.com) 또는 다른 OpenAI 호환 엔드포인트
 - `MAROO_COORDINATOR_ADDRESS`와 `MAROO_COORDINATOR_PRIVATE_KEY`가 있는 `~/.mobile-web3/maroo-testnet.env`(권한 `600`). 이 계정은 풀의 코디네이터여야 하고 가스로 쓸 tOKRW가 있어야 합니다.
-- 풀의 충분한 tOKRW 잔액. 기본 풀 [`0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd`](https://explorer-testnet.maroo.io/address/0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd)에는 2026-12-31(KST) 종단 간 테스트 후 99.8 tOKRW가 남아 있었습니다. 데모 실행 전에 잔액을 확인하세요.
+- 풀의 충분한 tOKRW 잔액. 기본 풀 [`0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF`](https://explorer-testnet.maroo.io/address/0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF)에는 기록된 테스트넷 실행 후 98.9 tOKRW가 남아 있었습니다. 데모 실행 전에 잔액을 확인하세요.
 
-서버는 셸이나 env 파일의 `MAROO_CONVERSION_POOL_ADDRESS`, `pnpm maroo:deploy`가 남긴 로컬 기록, 위의 기본 풀 순서로 풀을 선택합니다. 예전 설정이 남아 있으면 [폐기한 컨트랙트](../../docs/deployments/maroo-testnet.md#old-contract-retired)가 선택될 수 있으므로 아래 명령에서는 주소를 직접 지정합니다.
+서버는 셸이나 env 파일의 `MAROO_CONVERSION_POOL_ADDRESS`, `pnpm maroo:deploy`가 남긴 로컬 기록, 위의 기본 풀 순서로 풀을 선택합니다. 예전 설정이 남아 있으면 [교체되었거나 폐기된 풀](../../docs/deployments/maroo-testnet.md)이 선택될 수 있으므로 아래 명령에서는 주소를 직접 지정합니다.
 
 포트 8788을 쓰는 다른 데모를 종료한 뒤 실행하세요.
 
 ```bash
 ollama pull qwen2.5:3b
 pnpm install && pnpm build
-MAROO_CONVERSION_POOL_ADDRESS=0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd \
+MAROO_CONVERSION_POOL_ADDRESS=0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF \
   pnpm demo:llm-agent --network maroo
 ```
 
-서버가 `contract=0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd`를 출력하는지 확인하세요.
+서버가 `contract=0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF`를 출력하는지 확인하세요.
 
 두 번째 터미널에서 iOS 17 이상 시뮬레이터를 골라 두 앱을 설치합니다.
 

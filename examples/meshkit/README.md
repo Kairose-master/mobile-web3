@@ -38,9 +38,9 @@ The tests also cover an approval forged with the agent's key, which the partner 
 
 ## Maroo testnet run
 
-`pnpm demo:meshkit:maroo` (or `bash examples/meshkit/run.sh --maroo`) replaces the example partner with [`scripts/maroo-testnet/partner-testnet.ts`](../../scripts/maroo-testnet/partner-testnet.ts), on a free loopback port. That partner pays 1,000 points out as 10 tOKRW from the pool on chain 4100101. Configure it to use the hardened pool [`0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd`](https://explorer-testnet.maroo.io/address/0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd), which requires partner owner registration and supports ERC-1271 approvals. It needs the pool coordinator's key in `~/.mobile-web3/maroo-testnet.env`, and every run spends testnet tOKRW.
+`pnpm demo:meshkit:maroo` (or `bash examples/meshkit/run.sh --maroo`) replaces the example partner with [`scripts/maroo-testnet/partner-testnet.ts`](../../scripts/maroo-testnet/partner-testnet.ts), on a free loopback port. That partner pays 1,000 points out as 10 tOKRW from the pool on chain 4100101. Configure it to use the current pool [`0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF`](https://explorer-testnet.maroo.io/address/0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF), which requires partner owner registration and supports ERC-1271 approvals. It needs the pool coordinator's key in `~/.mobile-web3/maroo-testnet.env`, and every run spends testnet tOKRW.
 
-> **Check the pool balance first.** Each run pays out 10 tOKRW. The hardened pool held 99.8 tOKRW after its 2026-12-31 KST script run; the previous pool held 0.6 tOKRW after its own re-run. See the [deployment record](../../docs/deployments/maroo-testnet.md). The MeshKit demo has not been run on the hardened pool.
+> **Check the pool balance first.** Each run pays out 10 tOKRW. The current pool held 98.9 tOKRW after the recorded testnet runs. See the [deployment record](../../docs/deployments/maroo-testnet.md). The MeshKit demo has not been run on the current pool.
 
 The flow differs from the table above in two places:
 
