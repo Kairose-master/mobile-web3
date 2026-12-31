@@ -4,10 +4,10 @@
 
 | Contract | Status | What ran on it |
 | :--- | :--- | :--- |
-| [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF) | **Current default.** No unsigned `settle` | One owner-approved settlement and one refused replay |
+| [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF) | **Current default.** No unsigned `settle` | Script-level end-to-end runs on 2026-12-30 and 2026-12-31, each with one owner-approved settlement and one refused replay |
 | [`0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732) | **Old version, retired.** 구버전(서명 없는 settle 포함, 폐기) | End-to-end run, iOS app-to-app settlement, level 1 conformance, MeshKit runs |
 
-The iOS settlement and the conformance run have not been repeated on the current contract.
+The script-level end-to-end flow was re-run on the current contract on [2026-12-31](#settlement-and-replay-2026-12-31-re-run). The settlement between two iOS apps and the level 1 conformance run are still recorded only on the retired contract.
 
 `pnpm demo:ios` always uses local Anvil and has no network option. `pnpm demo:llm-agent`, the server for the LLM agent iOS app, uses Maroo testnet and the current contract by default; `--network anvil` switches it to a local chain. MW3 Wallet must be built with `MW3_WALLET_NETWORK=maroo` to sign for Maroo testnet; the default build signs only for local Anvil. For the full steps, see [Run on Maroo testnet](../../examples/ios/README.md#run-on-maroo-testnet) ([한국어](../../examples/ios/README.ko.md#maroo-테스트넷에서-실행하기)).
 
@@ -33,7 +33,7 @@ The verified source on the explorer is identical to `OkrwConversionPool.sol` at 
 
 ## Settlement and replay
 
-**Status: passed.** Run on 2026-12-30 with the repository's end-to-end script. The owner is [`0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA`](https://explorer-testnet.maroo.io/address/0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA).
+**Status: passed.** First run on the current contract, on 2026-12-30, with the repository's end-to-end script. The owner is [`0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA`](https://explorer-testnet.maroo.io/address/0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA).
 
 | Step | Result | Evidence |
 | :--- | :--- | :--- |
@@ -49,7 +49,33 @@ The verified source on the explorer is identical to `OkrwConversionPool.sol` at 
 | Coordinator (pays gas) | 12.787525 tOKRW | 10.851166 tOKRW | 9.640945 tOKRW |
 | Owner points | 1000000 | 999980 | 999980 |
 
-The remaining 0.8 tOKRW limits what the next run can pay out. `pnpm maroo:e2e` converts 200 points to 2 tOKRW by default and the MeshKit demo pays out 10 tOKRW, so both need the pool to be funded first. The conformance run also settles several conversions, so check the balance before running it.
+## Settlement and replay, 2026-12-31 re-run
+
+**Status: passed (`ok: true`).** Run on 2026-12-31 on the current contract, chain ID `4100101`, from a checkout whose tree is identical to `main` at `c5d2594`:
+
+```bash
+MAROO_CONVERSION_POOL_ADDRESS=0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF pnpm maroo:e2e --points 20
+```
+
+This is the script path. It mirrors the owner-approval flow of the two iOS apps (reject, approve with EIP-712, settle, refuse the replay), but it did not run the apps. The two iOS apps have no recorded run on this contract.
+
+The owner is [`0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA`](https://explorer-testnet.maroo.io/address/0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA). The coordinator, [`0x05bE162ADfd58AA120A8ec525807a2a340e3Cb90`](https://explorer-testnet.maroo.io/address/0x05bE162ADfd58AA120A8ec525807a2a340e3Cb90), submitted both transactions. The receipts, blocks and pool balance were checked afterwards against the public RPC.
+
+| Step | Result | Evidence |
+| :--- | :--- | :--- |
+| 1. Rejection | The owner did not sign. Submitting the request without an approval was refused with `MW3_INVALID_SCHEMA`. Balances did not change and there was no settlement transaction | Conversion `0x3684d4f57b36a077c1cad3f56c9e40934b5077fc50020ba35947b44af7411daa`, quote hash `0xa8c6de4c578c8d2146cfb205158e287e4f803b60719a4ddf50cfe56ab5e25c35` |
+| 2. Quote and signature | The owner signed an EIP-712 approval for a quote of 20 points to 0.2 tOKRW | Conversion `0xd50e4815081b48416aa7e30f5bb8608dda22b7368b4fd217f0cea6cf7945b907`, quote hash `0x090f6baaacf340490ee5da5e5b07db16c79eb7a0ec45d64577f16555fd6ac858`, approval digest `0x669dfb2ec82d4b219fcb97a80adefa4c3046c5fddc5f4bbd000a50a4d05d6fb1` |
+| 3. Settlement | `settleOutboundWithOwnerApproval` (selector `0xfe4f1ff4`) succeeded, the pool emitted 2 logs and the owner received 0.2 tOKRW | Block `74632`, 12:03:52 KST: [`0x66a74487fb471975edbc554e4575010e752540c134e24b305f2a056650434a3b`](https://explorer-testnet.maroo.io/tx/0x66a74487fb471975edbc554e4575010e752540c134e24b305f2a056650434a3b) |
+| 4. Replay refused | The same approval was submitted again. The transaction was mined and reverted (status `0x0`) with `NonceAlreadyUsed`, and no tOKRW left the pool | Block `74634`, 12:03:55 KST: [`0x6e44c68e9a6abd060dfec968296f23bc6276f6b6d96c137ed23f4b41e6d7085c`](https://explorer-testnet.maroo.io/tx/0x6e44c68e9a6abd060dfec968296f23bc6276f6b6d96c137ed23f4b41e6d7085c) |
+
+| Balance | Before | After settlement | After replay |
+| :--- | :--- | :--- | :--- |
+| Owner | 4.2 tOKRW | 4.4 tOKRW | 4.4 tOKRW |
+| Pool | 0.8 tOKRW | 0.6 tOKRW | 0.6 tOKRW |
+| Coordinator (pays gas) | 9.640945 tOKRW | 7.704406 tOKRW | 6.494077 tOKRW |
+| Owner points | 1000000 | 999980 | 999980 |
+
+The pool now holds 0.6 tOKRW, which limits what the next run can pay out. `pnpm maroo:e2e` converts 200 points to 2 tOKRW by default and the MeshKit demo pays out 10 tOKRW, so both need the pool to be funded first. The conformance run also settles several conversions, so check the balance before running it.
 
 ## Network
 
@@ -108,6 +134,8 @@ Everything in this section is a historical record of the old contract. The settl
 
 ### Deployment, old contract
 
+> Retired contract `0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732`: 구버전(서명 없는 settle 포함, 폐기)
+
 **Status: complete.** This contract is no longer the default. Deployed with `forge` through `pnpm maroo:deploy`.
 
 | Field | Value |
@@ -127,6 +155,8 @@ Everything in this section is a historical record of the old contract. The settl
 RPC receipts confirm that every transaction in this old-contract section succeeded, except the replay in the end-to-end run, which was mined and reverted as intended.
 
 ### End-to-end run, old contract
+
+> Retired contract `0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732`: 구버전(서명 없는 settle 포함, 폐기)
 
 **Status: passed.** Run on 2026-12-30 with `pnpm maroo:e2e` from the same commit, `542511d`. The owner is [`0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA`](https://explorer-testnet.maroo.io/address/0x798bF906504Bb04a887af83D6a58Ac9A59FB4DDA).
 
@@ -149,7 +179,9 @@ The replay's revert reason, `NonceAlreadyUsed`, was read by repeating the call w
 
 ### iOS app-to-app settlement, old contract
 
-**Status: confirmed by the maintainer.** On 2026-12-30 a conversion between two iOS apps settled on the old contract, [`0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732). It has not been repeated on the current contract. The apps' part is the maintainer's report; the transaction data below was read from the explorer and the public RPC.
+> Retired contract `0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732`: 구버전(서명 없는 settle 포함, 폐기)
+
+**Status: confirmed by the maintainer.** On 2026-12-30 a conversion between two iOS apps settled on the old contract, [`0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732). It has not been repeated with the iOS apps on the current contract. The apps' part is the maintainer's report; the transaction data below was read from the explorer and the public RPC.
 
 | Field | Value |
 | :--- | :--- |
@@ -163,6 +195,8 @@ The replay's revert reason, `NonceAlreadyUsed`, was read by repeating the call w
 The transaction does not show which app or wallet build produced the signature. To run the iOS flow on Maroo testnet now, [build MW3 Wallet with `MW3_WALLET_NETWORK=maroo`](../../examples/ios/README.md#run-on-maroo-testnet). That option was added after this settlement.
 
 ### Conformance run, old contract
+
+> Retired contract `0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732`: 구버전(서명 없는 settle 포함, 폐기)
 
 **Status: level 1 passed.** This run checked a partner server that settled on the old contract, chain ID `4100101`. It has not been repeated on the current contract:
 

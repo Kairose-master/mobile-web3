@@ -77,7 +77,7 @@ You also need:
 
 - [Ollama](https://ollama.com) with `qwen2.5:3b`, or another OpenAI-compatible endpoint
 - `~/.mobile-web3/maroo-testnet.env` with mode `600`, containing `MAROO_COORDINATOR_ADDRESS` and `MAROO_COORDINATOR_PRIVATE_KEY`. The account must be the pool's coordinator and hold tOKRW for gas
-- Enough tOKRW in the pool. The default pool, [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF), held 0.8 tOKRW after its test run on 2026-12-30, so check its balance first
+- Enough tOKRW in the pool. The default pool, [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF), held 0.6 tOKRW after its test run on 2026-12-31, so check its balance first
 
 The server picks the pool in this order: `MAROO_CONVERSION_POOL_ADDRESS`, from the shell or the env file; the local record from `pnpm maroo:deploy`; then the default pool above. An older setting can still select the [retired contract](../../docs/deployments/maroo-testnet.md#old-contract-retired), so the command below sets the address explicitly.
 
@@ -118,7 +118,9 @@ Open MW3 Wallet first so that it registers its address, then **MW3 AI Agent**. A
 | `pnpm demo:ios` | Local Anvil | None |
 | `pnpm demo:llm-agent` | Maroo testnet | `--network anvil` or `MW3_NETWORK=anvil` |
 
-**Historical result, old contract.** The maintainer confirmed a settlement between two iOS apps on Maroo testnet: [`0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), block 22394. It converted 40 points to 2 tOKRW on the [old contract](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), which includes the unsigned `settle` and is retired. No iOS run is recorded on the current pool. See the [deployment record](../../docs/deployments/maroo-testnet.md#ios-app-to-app-settlement-old-contract).
+**Historical result, old contract.** The maintainer confirmed a settlement between two iOS apps on Maroo testnet: [`0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), block 22394. It converted 40 points to 2 tOKRW on the [old contract](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), which includes the unsigned `settle` and is retired. See the [deployment record](../../docs/deployments/maroo-testnet.md#ios-app-to-app-settlement-old-contract).
+
+**Current pool, script only.** On 2026-12-31 the script path that mirrors this flow, `pnpm maroo:e2e --points 20`, settled 20 points to 0.2 tOKRW on the current pool: [`0x66a74487fb471975edbc554e4575010e752540c134e24b305f2a056650434a3b`](https://explorer-testnet.maroo.io/tx/0x66a74487fb471975edbc554e4575010e752540c134e24b305f2a056650434a3b), block 74632. Submitting the same approval again was refused. The iOS apps themselves still have no recorded run on the current pool. See the [run record](../../docs/deployments/maroo-testnet.md#settlement-and-replay-2026-12-31-re-run).
 
 ## Troubleshooting
 

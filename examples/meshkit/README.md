@@ -40,7 +40,7 @@ The tests also cover an approval forged with the agent's key, which the partner 
 
 `pnpm demo:meshkit:maroo` (or `bash examples/meshkit/run.sh --maroo`) replaces the example partner with [`scripts/maroo-testnet/partner-testnet.ts`](../../scripts/maroo-testnet/partner-testnet.ts), on a free loopback port. That partner pays 1,000 points out as 10 tOKRW from the pool [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF) on chain 4100101. It needs the pool coordinator's key in `~/.mobile-web3/maroo-testnet.env`, and every run spends testnet tOKRW.
 
-> **Fund the pool first.** Each run pays out 10 tOKRW. This pool held 0.8 tOKRW after its test run on 2026-12-30, so a run fails until the issuer adds more. This demo has not been run on this pool.
+> **Fund the pool first.** Each run pays out 10 tOKRW. This pool held 0.6 tOKRW after its test run on 2026-12-31, so a run fails until the issuer adds more. This demo has not been run on this pool.
 
 The flow differs from the table above in two places:
 
