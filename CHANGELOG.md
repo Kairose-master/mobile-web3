@@ -41,6 +41,8 @@ Current state of the 0.1.0 prototype. Nothing has been published to npm. The poo
 
 ### Fixed
 
+- **Breaking for inbound callers:** Scope pool escrows to `(payer, conversionId)` to prevent conversion ID squatting. `releaseInbound`, `refundInbound` and `getInboundEscrow` take both fields; `escrows(bytes32)` takes the composite storage key. Only the named payer or coordinator can deposit for that pair. The SDK now requires an explicit payer for inbound release and status lookup. Existing deployments retain their old ABI and storage keys.
+
 - Foundry can now download `solc` 0.8.24 on a fresh clone. Offline mode previously prevented this.
 
 [Unreleased]: https://github.com/Kairose-master/mobile-web3/commits/main

@@ -13,9 +13,10 @@ contract Handler {
     address constant ISSUER = address(0x1001);
     address constant COORD = address(0x1002);
     address payable constant PAYER = payable(address(0x1003));
+    address payable constant OTHER_PAYER = payable(address(0x1005));
     address payable constant RECIPIENT = payable(address(0x1004));
 
-    struct ActiveEscrow { bytes32 id; uint256 amount; }
+    struct ActiveEscrow { bytes32 id; address payer; uint256 amount; }
     struct Settlement { bytes32 id; address owner; uint256 nonce; }
 
     OkrwConversionPool public immutable pool;
@@ -102,21 +103,26 @@ contract Handler {
         require(pool.usedOwnerNonces(owner, nonce), "nonce not revoked");
     }
 
-    function depositInbound(uint256 rawAmount) external {
-        uint256 amount = _amount(rawAmount, CAP);
+    function depositInbound(uint256 rawAmount, uint256 rawOtherAmount) external {
         bytes32 id = keccak256(abi.encode("inbound", depositCount++));
-        vm.deal(PAYER, amount);
-        vm.prank(PAYER);
-        pool.depositInbound{value: amount}(id, PAYER);
-        activeEscrows.push(ActiveEscrow(id, amount));
+        _deposit(id, PAYER, _amount(rawAmount, CAP));
+        _deposit(id, OTHER_PAYER, _amount(rawOtherAmount, CAP));
+    }
+
+    function _deposit(bytes32 id, address payable payer, uint256 amount) private {
+        vm.deal(payer, amount);
+        vm.prank(payer);
+        pool.depositInbound{value: amount}(id, payer);
+        activeEscrows.push(ActiveEscrow(id, payer, amount));
         ghostDeposited += amount;
     }
 
     function releaseInbound(uint256 seed) external {
         if (activeEscrows.length == 0) return;
         uint256 index = seed % activeEscrows.length;
+        ActiveEscrow memory escrow = activeEscrows[index];
         vm.prank(COORD);
-        pool.releaseInbound(activeEscrows[index].id);
+        pool.releaseInbound(escrow.payer, escrow.id);
         _removeEscrow(index);
     }
 
@@ -124,8 +130,10 @@ contract Handler {
         if (activeEscrows.length == 0) return;
         uint256 index = seed % activeEscrows.length;
         ActiveEscrow memory escrow = activeEscrows[index];
+        uint256 before = escrow.payer.balance;
         vm.prank(COORD);
-        pool.refundInbound(escrow.id);
+        pool.refundInbound(escrow.payer, escrow.id);
+        require(escrow.payer.balance == before + escrow.amount, "wrong refund recipient or amount");
         _removeEscrow(index);
         ghostRefunded += escrow.amount;
     }
@@ -152,6 +160,16 @@ contract Handler {
     }
 
     function ghostSettlementCount() external view returns (uint256) { return settlements.length; }
+    function assertActiveEscrows() external view {
+        for (uint256 i = 0; i < activeEscrows.length; i++) {
+            ActiveEscrow memory expected = activeEscrows[i];
+            (OkrwConversionPool.EscrowState state, address payer, uint256 amount) =
+                pool.getInboundEscrow(expected.payer, expected.id);
+            require(state == OkrwConversionPool.EscrowState.Escrowed, "active escrow state mismatch");
+            require(payer == expected.payer && amount == expected.amount, "active escrow record mismatch");
+        }
+    }
+
     function ghostSettlementAt(uint256 index) external view returns (Settlement memory) { return settlements[index]; }
 
     function _owner(bool contractOwner) private view returns (address) { return contractOwner ? address(wallet) : eoa; }
@@ -198,6 +216,7 @@ contract OkrwConversionPoolInvariantTest {
 
     function invariant_escrowMatchesActiveDeposits() public view {
         require(pool.totalEscrowed() == handler.ghostActiveEscrowSum(), "active escrow sum mismatch");
+        handler.assertActiveEscrows();
     }
 
     function invariant_nativeBalanceMatchesNetFlows() public view {

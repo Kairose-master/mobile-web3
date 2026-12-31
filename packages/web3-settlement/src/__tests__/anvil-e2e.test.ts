@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { createPublicClient, createWalletClient, defineChain, encodeAbiParameters, hashTypedData, http, keccak256, parseAbi, toFunctionSelector, toHex, zeroHash, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
-  OKRW_CONVERSION_POOL_ABI, OWNER_APPROVAL_COMPONENTS, OkrwConversionPoolClient, conversionIdFromKey, ONE_OKRW_WEI,
+  OKRW_CONVERSION_POOL_ABI, OWNER_APPROVAL_COMPONENTS, OkrwConversionPoolClient, conversionIdFromKey, inboundEscrowKey, ONE_OKRW_WEI,
   type OwnerApprovalRequest, type SignedOwnerApproval,
 } from "../index.js";
 
@@ -76,6 +76,42 @@ describe.skipIf(!canRun)("anvil e2e: OkrwConversionPool (native OKRW)", () => {
     await asIssuer.fund(500n * W);
     return { pc, issuer, payer, recipient, wIssuer, wCoord, asIssuer, asCoord, asPayer, pool };
   }
+
+  it("isolates inbound escrows and retries for two payers sharing an ID", async () => {
+    const { pc, issuer, payer, recipient, asIssuer, asCoord, pool } = await deployPool();
+    const settler = asCoord.toOkrwPoolSettler();
+    const key = "shared-inbound";
+    const id = conversionIdFromKey(key);
+    const payment = { appId: "a", quoteId: "q", payer: payer.address, appPoolAddress: pool, amountOkrwMinor: 20n * W, idempotencyKey: `${key}:pay` };
+    const release = { payer: payer.address, idempotencyKey: `${key}:release` };
+
+    await expect(asIssuer.depositInbound(id, payer.address, 1n)).rejects.toThrow(/NotPayerOrCoordinator/);
+    await asIssuer.depositInbound(id, issuer.address, 1n);
+    expect((await settler.payIntoAppPool(payment)).txHash).not.toBe(zeroHash);
+    expect((await settler.payIntoAppPool(payment)).txHash).toBe(zeroHash);
+    await expect(settler.payIntoAppPool({ ...payment, amountOkrwMinor: 21n * W })).rejects.toThrow("IDEMPOTENCY_KEY_CONFLICT");
+    expect(await settler.getInboundEscrowStatus(key, payer.address)).toMatchObject({ status: "escrowed", amount: 20n * W });
+    expect(await asCoord.getInboundEscrow(issuer.address, id)).toEqual({ state: "escrowed", payer: issuer.address, amount: 1n });
+    const issuerKey = inboundEscrowKey(issuer.address, id);
+    expect(await pc.readContract({ address: pool, abi: OKRW_CONVERSION_POOL_ABI, functionName: "inboundEscrowKey", args: [issuer.address, id] })).toBe(issuerKey);
+    expect(await pc.readContract({ address: pool, abi: OKRW_CONVERSION_POOL_ABI, functionName: "escrows", args: [issuerKey] })).toEqual([1, issuer.address, 1n]);
+
+    // Legacy JavaScript callers must fail rather than resolving to either payer.
+    await expect(Reflect.apply(settler.getInboundEscrowStatus, undefined, [key])).rejects.toThrow("INBOUND_PAYER_REQUIRED");
+    await expect(Reflect.apply(settler.releaseInbound, undefined, [{ idempotencyKey: key }])).rejects.toThrow("INBOUND_PAYER_REQUIRED");
+    await expect(settler.releaseInbound({ ...release, payer: recipient })).rejects.toThrow("ESCROW_BAD_STATE: none");
+    const refund = { ...payment, payer: issuer.address, amountOkrwMinor: 1n, reason: "test refund", idempotencyKey: `${key}:refund` };
+    await expect(settler.refundFromAppPool({ ...refund, payer: recipient })).rejects.toThrow("ESCROW_BAD_STATE: none");
+    const before = await pc.getBalance({ address: issuer.address });
+    await settler.refundFromAppPool(refund);
+    expect((await settler.refundFromAppPool(refund)).txHash).toBe(zeroHash);
+    expect(await pc.getBalance({ address: issuer.address })).toBe(before + 1n);
+    expect((await settler.getInboundEscrowStatus(key, payer.address)).state).toBe("escrowed");
+    await settler.releaseInbound(release);
+    expect((await settler.releaseInbound(release)).txHash).toBe(zeroHash);
+    expect((await settler.getInboundEscrowStatus(key, payer.address)).state).toBe("released");
+    expect((await settler.getInboundEscrowStatus(key, issuer.address)).state).toBe("refunded");
+  }, 60_000);
 
   it("registers partner owners, settles, escrows, releases and refunds with real native balances", async () => {
     const { pc, issuer, payer, recipient, wCoord, asIssuer, asCoord, asPayer, pool } = await deployPool();
@@ -169,11 +205,11 @@ describe.skipIf(!canRun)("anvil e2e: OkrwConversionPool (native OKRW)", () => {
     const idA = conversionIdFromKey("in-A:pay");
     const before = await pc.getBalance({ address: payer.address });
     await asPayer.depositInbound(idA, payer.address, 20n * W);
-    expect(await asPayer.getInboundEscrow(idA)).toEqual({ state: "escrowed", payer: payer.address, amount: 20n * W });
+    expect(await asPayer.getInboundEscrow(payer.address, idA)).toEqual({ state: "escrowed", payer: payer.address, amount: 20n * W });
     expect((await asIssuer.getPoolBalance()).escrowed).toBe(20n * W);
     await expect(asIssuer.withdraw(issuer.address, 494n * W)).rejects.toThrow(/InsufficientLiquidity/);
-    await settler.releaseInbound({ idempotencyKey: "in-A:release" });
-    expect((await asCoord.getInboundEscrow(idA)).state).toBe("released");
+    await settler.releaseInbound({ payer: payer.address, idempotencyKey: "in-A:release" });
+    expect((await asCoord.getInboundEscrow(payer.address, idA)).state).toBe("released");
     expect(await asIssuer.getPoolBalance()).toEqual({ total: 513n * W, available: 513n * W, escrowed: 0n });
 
     // inbound deposit -> refund (via settler; :pay and :refund map to the same id)
@@ -181,7 +217,7 @@ describe.skipIf(!canRun)("anvil e2e: OkrwConversionPool (native OKRW)", () => {
     const mid = await pc.getBalance({ address: payer.address });
     await settler.refundFromAppPool({ appId: "a", quoteId: "q2", payer: payer.address, appPoolAddress: pool, amountOkrwMinor: 30n * W, reason: "credit failed", idempotencyKey: "in-B:refund" });
     expect(await pc.getBalance({ address: payer.address })).toBe(mid + 30n * W);
-    expect((await settler.getInboundEscrowStatus("in-B:pay")).state).toBe("refunded");
+    expect((await settler.getInboundEscrowStatus("in-B:pay", payer.address)).state).toBe("refunded");
     // payer net: paid 20 (released) + gas; refund restored the 30
     const after = await pc.getBalance({ address: payer.address });
     expect(before - after > 20n * W).toBe(true);

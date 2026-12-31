@@ -117,6 +117,14 @@ Producers also need protection from server-side request forgery. Send only to re
 
 A lock in one process is not enough when several instances run.
 
+### Inbound escrow front-running
+
+**Threat.** If an inbound escrow is keyed only by `conversionId`, another payer can reserve that ID before the intended deposit and block the conversion.
+
+**Controls.** The pool keys inbound escrows by `keccak256(abi.encode(payer, conversionId))`. Only the named payer or the trusted coordinator (for sponsored deposits) may fund that pair. Merely separating storage keys would not protect a payer if anyone could deposit in their name. Release, refund and status lookup require both fields, refunds pay the recorded payer, and repeating a deposit for the same pair is rejected. Consumers must also filter inbound events by both indexed fields.
+
+**Remaining risk.** A compromised coordinator can still fund a pair on a payer's behalf or exercise its existing release and refund authority. Pending escrows on an older deployment must be reconciled there using its original ABI; the new key does not migrate them.
+
 ### Unknown settlement outcome
 
 **Threat.** A payout times out, the partner returns the points, and the payout then confirms. The value has been paid twice.

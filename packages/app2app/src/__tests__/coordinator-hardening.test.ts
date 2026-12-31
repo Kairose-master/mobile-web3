@@ -8,12 +8,12 @@ const PAYER = ("0x" + "ef".repeat(20)) as `0x${string}`;
 const TX = ("0x" + "11".repeat(32)) as `0x${string}`;
 
 function setup(over: Partial<OkrwPoolSettler> = {}) {
-  const calls = { settle: 0, pay: 0, refund: 0, release: 0 };
+  const calls = { settle: 0, pay: 0, refund: 0, release: 0, releasedPayer: undefined as `0x${string}` | undefined };
   const settler: OkrwPoolSettler = {
     async settleFromConversionPool() { calls.settle++; await new Promise((r) => setTimeout(r, 5)); return { txHash: TX, mode: "maroo-local-simulation" }; },
     async payIntoAppPool() { calls.pay++; return { txHash: ("0x" + "22".repeat(32)) as `0x${string}`, mode: "maroo-local-simulation" }; },
     async refundFromAppPool() { calls.refund++; return { txHash: ("0x" + "33".repeat(32)) as `0x${string}`, mode: "maroo-local-simulation" }; },
-    async releaseInbound() { calls.release++; return { txHash: ("0x" + "44".repeat(32)) as `0x${string}`, mode: "maroo-local-simulation" }; },
+    async releaseInbound({ payer }) { calls.release++; calls.releasedPayer = payer; return { txHash: ("0x" + "44".repeat(32)) as `0x${string}`, mode: "maroo-local-simulation" }; },
     ...over,
   };
   const { policy, approveConversion } = ownerPolicy();
@@ -165,6 +165,7 @@ describe("coordinator hardening", () => {
     expect(done.ok).toBe(true);
     expect(calls.refund).toBe(0);
     expect(calls.release).toBe(1);
+    expect(calls.releasedPayer).toBe(PAYER);
   });
 
   it("inbound: confirmed not-credited -> refund; credited-after-throw -> release, no refund", async () => {

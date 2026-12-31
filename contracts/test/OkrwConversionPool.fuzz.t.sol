@@ -13,7 +13,6 @@ contract OkrwConversionPoolFuzzTest {
     bytes32 constant ACCOUNT = keccak256("fuzz-account");
     address constant ISSUER = address(0x1001);
     address constant COORD = address(0x1002);
-    address constant DEPOSITOR = address(0x1003);
     address payable constant RECIPIENT = payable(address(0x1004));
     OkrwConversionPool pool;
 
@@ -21,7 +20,7 @@ contract OkrwConversionPoolFuzzTest {
         pool = new OkrwConversionPool(ISSUER, COORD, CAP);
         vm.warp(30 days);
         vm.deal(ISSUER, 10 * CAP);
-        vm.deal(DEPOSITOR, CAP);
+        vm.deal(COORD, CAP);
         vm.startPrank(ISSUER);
         pool.fund{value: CAP}();
         pool.registerOwner(PARTNER, vm.addr(OWNER_PK), ACCOUNT);
@@ -75,7 +74,7 @@ contract OkrwConversionPoolFuzzTest {
         uint256 amount = _deposit(id, rawAmount);
         uint256 recipientBefore = RECIPIENT.balance;
         vm.prank(COORD);
-        pool.releaseInbound(id);
+        pool.releaseInbound(RECIPIENT, id);
         _assertEscrow(id, OkrwConversionPool.EscrowState.Released, amount);
         require(pool.totalEscrowed() == 0 && pool.availablePoolBalance() == CAP + amount, "released to liquidity");
         require(address(pool).balance == CAP + amount && RECIPIENT.balance == recipientBefore, "no release transfer");
@@ -85,7 +84,7 @@ contract OkrwConversionPoolFuzzTest {
         uint256 amount = _deposit(id, rawAmount);
         uint256 recipientBefore = RECIPIENT.balance;
         vm.prank(COORD);
-        pool.refundInbound(id);
+        pool.refundInbound(RECIPIENT, id);
         _assertEscrow(id, OkrwConversionPool.EscrowState.Refunded, amount);
         require(pool.totalEscrowed() == 0 && pool.availablePoolBalance() == CAP, "refund preserves liquidity");
         require(address(pool).balance == CAP && RECIPIENT.balance == recipientBefore + amount, "paid escrow payer");
@@ -153,17 +152,17 @@ contract OkrwConversionPoolFuzzTest {
 
     function _deposit(bytes32 id, uint256 rawAmount) internal returns (uint256 amount) {
         amount = _amount(rawAmount);
-        uint256 before = DEPOSITOR.balance;
-        vm.prank(DEPOSITOR);
+        uint256 before = COORD.balance;
+        vm.prank(COORD);
         pool.depositInbound{value: amount}(id, RECIPIENT);
         _assertEscrow(id, OkrwConversionPool.EscrowState.Escrowed, amount);
-        require(DEPOSITOR.balance == before - amount, "depositor debited");
+        require(COORD.balance == before - amount, "coordinator debited");
         require(pool.totalEscrowed() == amount && pool.availablePoolBalance() == CAP, "escrow excluded from liquidity");
         require(address(pool).balance == CAP + amount, "pool received deposit");
     }
 
     function _assertEscrow(bytes32 id, OkrwConversionPool.EscrowState expected, uint256 amount) internal view {
-        (OkrwConversionPool.EscrowState state, address payer, uint256 stored) = pool.getInboundEscrow(id);
+        (OkrwConversionPool.EscrowState state, address payer, uint256 stored) = pool.getInboundEscrow(RECIPIENT, id);
         require(state == expected && payer == RECIPIENT && stored == amount, "escrow record");
     }
 

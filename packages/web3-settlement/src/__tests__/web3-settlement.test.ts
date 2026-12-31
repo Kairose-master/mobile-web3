@@ -60,21 +60,31 @@ describe("simulator inbound escrow + outbound status", () => {
     const s = await setup();
     await s.depositInbound({ idempotencyKey: "in1:pay", payer: user, amountWei: 10n * W });
     expect(await s.getOkrwBalance(user)).toBe(99_990n * W);
-    expect((await s.getInboundEscrowStatus("in1")).state).toBe("escrowed");
+    expect((await s.getInboundEscrowStatus("in1", user)).state).toBe("escrowed");
     expect(await s.getTotalEscrowed()).toBe(10n * W);
-    await s.releaseInbound({ idempotencyKey: "in1:release" });
-    expect((await s.getInboundEscrowStatus("in1:pay")).state).toBe("released");
+    await s.releaseInbound({ idempotencyKey: "in1:release", payer: user });
+    expect((await s.getInboundEscrowStatus("in1:pay", user)).state).toBe("released");
     expect(await s.getConversionPoolBalance()).toBe(10n * W);
-    await expect(s.refundInbound({ idempotencyKey: "in1:refund" })).rejects.toThrow(/BAD_STATE/);
+    await expect(s.refundInbound({ idempotencyKey: "in1:refund", payer: user })).rejects.toThrow(/BAD_STATE/);
   });
   it("deposit -> refund restores payer; duplicate rejected", async () => {
     const s = await setup();
     await s.depositInbound({ idempotencyKey: "in2:pay", payer: user, amountWei: 5n * W });
     await expect(s.depositInbound({ idempotencyKey: "in2", payer: user, amountWei: 5n * W })).rejects.toThrow(/DUPLICATE/);
-    await s.refundInbound({ idempotencyKey: "in2:refund" });
+    await s.refundInbound({ idempotencyKey: "in2:refund", payer: user });
     expect(await s.getOkrwBalance(user)).toBe(100_000n * W);
-    expect((await s.getInboundEscrowStatus("in2")).state).toBe("refunded");
+    expect((await s.getInboundEscrowStatus("in2", user)).state).toBe("refunded");
     expect(await s.getTotalEscrowed()).toBe(0n);
+  });
+  it("isolates deposits and refunds by payer for a shared conversion ID", async () => {
+    const s = await setup();
+    await s.depositInbound({ idempotencyKey: "shared:pay", payer: issuer, amountWei: 1n });
+    await s.depositInbound({ idempotencyKey: "shared:pay", payer: user, amountWei: 5n * W });
+    await expect(s.releaseInbound({ idempotencyKey: "shared:release", payer: merchant })).rejects.toThrow("ESCROW_BAD_STATE: none");
+    await s.refundInbound({ idempotencyKey: "shared:refund", payer: issuer });
+    expect(await s.getInboundEscrowStatus("shared", issuer)).toEqual({ state: "refunded", payer: issuer, amount: 1n });
+    expect(await s.getInboundEscrowStatus("shared", user)).toEqual({ state: "escrowed", payer: user, amount: 5n * W });
+    expect(await s.getTotalEscrowed()).toBe(5n * W);
   });
   it("reports outbound settlement status", async () => {
     const s = await setup();

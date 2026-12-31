@@ -150,6 +150,6 @@ export interface OkrwPoolSettler {
     idempotencyKey: string;
   }): Promise<{ txHash: `0x${string}`; mode: SettlementMode }>;
   getOutboundSettlementStatus?(idempotencyKey: string): Promise<{ status: "settled" | "not_found" | "failed" | "unknown"; txHash?: `0x${string}` }>;
-  releaseInbound?(input: { appId: string; quoteId: string; idempotencyKey: string }): Promise<{ txHash: `0x${string}`; mode: SettlementMode }>;
-  getInboundEscrowStatus?(idempotencyKey: string): Promise<{ status: "none" | "escrowed" | "released" | "refunded" | "unknown" }>;
+  releaseInbound?(input: { appId: string; quoteId: string; payer: `0x${string}`; idempotencyKey: string }): Promise<{ txHash: `0x${string}`; mode: SettlementMode }>;
+  getInboundEscrowStatus?(idempotencyKey: string, payer: `0x${string}`): Promise<{ status: "none" | "escrowed" | "released" | "refunded" | "unknown" }>;
 }

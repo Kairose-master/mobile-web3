@@ -60,17 +60,17 @@ Maroo OKRW = 네이티브 가스 코인 (ERC-20 아님), 1 OKRW = 10^18 wei
 [입금 / Inbound]  depositInbound(conversionId, payer){value}
                        │  state: None → Escrowed, totalEscrowed += value
           ┌────────────┴─────────────┐
-   releaseInbound(id)          refundInbound(id)
+   releaseInbound(payer, id)    refundInbound(payer, id)
    Escrowed → Released         Escrowed → Refunded
    (풀 유동성으로 편입)          (payer에게 전액 반환)
-                                         (getInboundEscrow로 조회)
+                                         (getInboundEscrow(payer, id)로 조회)
 ```
 
 아웃바운드 지급에는 항상 `approval.owner`의 EIP-712 서명이 필요하고, 코디네이터만 제출할 수 있습니다. 에이전트는 전환을 요청할 뿐 정산 권한이 없으므로 `approval.agent`를 호출자와 비교하지 않습니다. 컨트랙트는 어떤 소유자가 어떤 계정이나 견적에 속하는지 알지 못하며, 이 확인은 코디네이터를 신뢰합니다.
 
 코디네이터의 v1 승인에 들어가는 전환 ID는 견적에서 파생되지만, 온체인 어댑터는 멱등성 키에서 전환 ID를 파생합니다. 따라서 코디네이터는 받은 승인을 풀에 전달하지 않습니다. `getOwnerApproval`은 같은 전환에 대해 풀의 전환 ID, 체인과 풀 주소, wei 단위 지급액에 맞춰 소유자가 서명한 승인을 반환해야 합니다. 새 지급에 이 승인이 없으면 `OWNER_APPROVAL_REQUIRED`로 실패하며, 서명 없는 정산으로 대체하지 않습니다.
 
-자금을 옮기거나 에스크로 상태를 바꾸는 함수에는 재진입 방지(`nonReentrant`)가 걸려 있고, 상태를 먼저 기록한 뒤 전송합니다. 같은 `conversionId`를 다시 쓰면 `DuplicateConversion`, 잘못된 상태에서 전이를 시도하면 `InvalidEscrowState`로 되돌립니다.
+자금을 옮기거나 에스크로 상태를 바꾸는 함수에는 재진입 방지(`nonReentrant`)가 걸려 있고, 상태를 먼저 기록한 뒤 전송합니다. 아웃바운드의 같은 `conversionId`나 인바운드의 같은 `(payer, conversionId)`를 다시 쓰면 `DuplicateConversion`, 잘못된 상태에서 전이를 시도하면 `InvalidEscrowState`로 되돌립니다. 인바운드는 지정된 `payer` 또는 코디네이터만 입금할 수 있으며, 공개 매핑은 `escrows(inboundEscrowKey(payer, conversionId))`로 조회합니다.
 
 ---
 

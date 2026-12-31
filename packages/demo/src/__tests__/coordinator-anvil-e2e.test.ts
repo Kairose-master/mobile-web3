@@ -175,7 +175,7 @@ describe.skipIf(!canRun)("ConversionCoordinator × OkrwConversionPool on anvil (
     expect(r.ok, JSON.stringify(r, (_k, v) => (typeof v === "bigint" ? v.toString() : v))).toBe(true);
     if (!r.ok) return;
     expect(verifyReceipt(r.receipt, receiptIssuer.publicKeyPem)).toBe(true);
-    const escrow = await poolClient.getInboundEscrow(conversionIdFromKey(idem));
+    const escrow = await poolClient.getInboundEscrow(payer.address, conversionIdFromKey(idem));
     expect(escrow.state).toBe("released");
     expect(escrow.amount).toBe(10n * W);
     const poolAfter = await poolClient.getPoolBalance();
@@ -201,7 +201,7 @@ describe.skipIf(!canRun)("ConversionCoordinator × OkrwConversionPool on anvil (
     expect(r.compensated, r.error).toBe(true);
     expect(r.refundTxHash).toMatch(/^0x[0-9a-f]{64}$/i);
     expect(r.receipt && verifyReceipt(r.receipt, receiptIssuer.publicKeyPem)).toBe(true);
-    expect((await poolClient.getInboundEscrow(conversionIdFromKey(idem))).state).toBe("refunded");
+    expect((await poolClient.getInboundEscrow(payer.address, conversionIdFromKey(idem))).state).toBe("refunded");
     // Coordinator wallet funded the escrow on the payer's behalf; the refund lands on the payer on-chain.
     expect(await pc.getBalance({ address: payer.address })).toBe(payerBefore + 7n * W);
     expect(await poolClient.getPoolBalance()).toEqual(poolBefore);

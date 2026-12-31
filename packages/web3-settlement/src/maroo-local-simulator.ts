@@ -6,7 +6,7 @@ import type {
   SettlementAdapter, X402Challenge, X402PaymentProof,
 } from "@mobile-web3/shared";
 import { createLocalSimMarooConfig, type MarooSettlementConfig } from "./config.js";
-import { normalizeConversionKey, type InboundEscrowState } from "./pool-contract.js";
+import { conversionIdFromKey, inboundEscrowKey, normalizeConversionKey, type InboundEscrowState } from "./pool-contract.js";
 
 type Addr = `0x${string}`;
 const lc = (a: string) => a.toLowerCase();
@@ -129,7 +129,7 @@ export class MarooLocalSimulatorAdapter implements SettlementAdapter {
   async getAvailablePoolBalance(): Promise<bigint> { return this.pool; }
   async getTotalEscrowed(): Promise<bigint> { return this.totalEscrowed; }
   async depositInbound(i: { idempotencyKey: string; payer: Addr; amountWei: bigint }): Promise<{ txHash: Addr }> {
-    const k = normalizeConversionKey(i.idempotencyKey);
+    const k = inboundEscrowKey(i.payer, conversionIdFromKey(i.idempotencyKey));
     if (i.amountWei <= 0n) throw new Error("amount must be positive");
     if (this.inbound.has(k)) throw new Error(`DUPLICATE_CONVERSION: ${k}`);
     if (this.bal(i.payer) < i.amountWei) throw new Error("OKRW_INSUFFICIENT_BALANCE");
@@ -137,20 +137,20 @@ export class MarooLocalSimulatorAdapter implements SettlementAdapter {
     this.inbound.set(k, { state: "escrowed", payer: i.payer, amount: i.amountWei });
     return { txHash: txh(i) };
   }
-  async releaseInbound(i: { idempotencyKey: string }): Promise<{ txHash: Addr; mode: "maroo-local-simulation" }> {
-    const e = this.inbound.get(normalizeConversionKey(i.idempotencyKey));
+  async releaseInbound(i: { idempotencyKey: string; payer: Addr }): Promise<{ txHash: Addr; mode: "maroo-local-simulation" }> {
+    const e = this.inbound.get(inboundEscrowKey(i.payer, conversionIdFromKey(i.idempotencyKey)));
     if (!e || e.state !== "escrowed") throw new Error(`ESCROW_BAD_STATE: ${e?.state ?? "none"}`);
     e.state = "released"; this.totalEscrowed -= e.amount; this.pool += e.amount;
     return { txHash: txh(i), mode: this.mode };
   }
-  async refundInbound(i: { idempotencyKey: string }): Promise<{ txHash: Addr; mode: "maroo-local-simulation" }> {
-    const e = this.inbound.get(normalizeConversionKey(i.idempotencyKey));
+  async refundInbound(i: { idempotencyKey: string; payer: Addr }): Promise<{ txHash: Addr; mode: "maroo-local-simulation" }> {
+    const e = this.inbound.get(inboundEscrowKey(i.payer, conversionIdFromKey(i.idempotencyKey)));
     if (!e || e.state !== "escrowed") throw new Error(`ESCROW_BAD_STATE: ${e?.state ?? "none"}`);
     e.state = "refunded"; this.totalEscrowed -= e.amount; this.add(e.payer, e.amount);
     return { txHash: txh(i), mode: this.mode };
   }
-  async getInboundEscrowStatus(idempotencyKey: string): Promise<{ state: InboundEscrowState; payer: Addr; amount: bigint }> {
-    const e = this.inbound.get(normalizeConversionKey(idempotencyKey));
+  async getInboundEscrowStatus(idempotencyKey: string, payer: Addr): Promise<{ state: InboundEscrowState; payer: Addr; amount: bigint }> {
+    const e = this.inbound.get(inboundEscrowKey(payer, conversionIdFromKey(idempotencyKey)));
     return e ? { ...e } : { state: "none", payer: ("0x" + "0".repeat(40)) as Addr, amount: 0n };
   }
 

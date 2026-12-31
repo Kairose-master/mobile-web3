@@ -48,6 +48,7 @@ contract OkrwConversionPool {
     uint256 public totalEscrowed;
 
     mapping(bytes32 => OutboundSettlement) public outboundSettlements;
+    /// @notice Inbound escrows indexed by `inboundEscrowKey(payer, conversionId)`, not by conversion ID alone.
     mapping(bytes32 => InboundEscrow) public escrows;
 
     uint256 private _lock = 1;
@@ -59,6 +60,7 @@ contract OkrwConversionPool {
 
     error NotIssuer();
     error NotCoordinator();
+    error NotPayerOrCoordinator();
     error Paused();
     error ZeroAddress();
     error ZeroAmount();
@@ -290,37 +292,45 @@ contract OkrwConversionPool {
     }
 
     // ---- inbound: user -> escrow -> pool | refund ----
+    /// @notice Computes the storage key for the public `escrows` getter.
+    function inboundEscrowKey(address payer, bytes32 conversionId) public pure returns (bytes32) {
+        return keccak256(abi.encode(payer, conversionId));
+    }
+
+    /// @notice Deposits for the caller, or for a named payer when funded by the coordinator.
     function depositInbound(bytes32 conversionId, address payable payer) external payable nonReentrant whenNotPaused {
         if (payer == address(0)) revert ZeroAddress();
+        if (msg.sender != payer && msg.sender != coordinator) revert NotPayerOrCoordinator();
         if (msg.value == 0) revert ZeroAmount();
         if (msg.value > maxPerTx) revert ExceedsPerTxCap(msg.value, maxPerTx);
-        if (escrows[conversionId].state != EscrowState.None) revert DuplicateConversion(conversionId);
-        escrows[conversionId] = InboundEscrow(EscrowState.Escrowed, payer, msg.value);
+        bytes32 key = inboundEscrowKey(payer, conversionId);
+        if (escrows[key].state != EscrowState.None) revert DuplicateConversion(conversionId);
+        escrows[key] = InboundEscrow(EscrowState.Escrowed, payer, msg.value);
         totalEscrowed += msg.value;
         emit InboundDeposited(conversionId, payer, msg.value);
     }
 
-    function releaseInbound(bytes32 conversionId) external nonReentrant onlyCoordinator {
-        InboundEscrow storage e = escrows[conversionId];
+    function releaseInbound(address payer, bytes32 conversionId) external nonReentrant onlyCoordinator {
+        InboundEscrow storage e = escrows[inboundEscrowKey(payer, conversionId)];
         if (e.state != EscrowState.Escrowed) revert InvalidEscrowState(conversionId, e.state);
         e.state = EscrowState.Released;
         totalEscrowed -= e.amount;
         emit InboundReleased(conversionId, e.payer, e.amount);
     }
 
-    function refundInbound(bytes32 conversionId) external nonReentrant onlyCoordinator {
-        InboundEscrow storage e = escrows[conversionId];
+    function refundInbound(address payer, bytes32 conversionId) external nonReentrant onlyCoordinator {
+        InboundEscrow storage e = escrows[inboundEscrowKey(payer, conversionId)];
         if (e.state != EscrowState.Escrowed) revert InvalidEscrowState(conversionId, e.state);
         e.state = EscrowState.Refunded;
         uint256 amount = e.amount;
-        address payable payer = e.payer;
+        address payable refundRecipient = e.payer;
         totalEscrowed -= amount;
-        emit InboundRefunded(conversionId, payer, amount);
-        _send(payer, amount);
+        emit InboundRefunded(conversionId, refundRecipient, amount);
+        _send(refundRecipient, amount);
     }
 
-    function getInboundEscrow(bytes32 conversionId) external view returns (EscrowState state, address payer, uint256 amount) {
-        InboundEscrow memory e = escrows[conversionId];
+    function getInboundEscrow(address payer, bytes32 conversionId) external view returns (EscrowState state, address recordedPayer, uint256 amount) {
+        InboundEscrow memory e = escrows[inboundEscrowKey(payer, conversionId)];
         return (e.state, e.payer, e.amount);
     }
 
