@@ -364,7 +364,7 @@ export class ConversionCoordinator {
     // 4. Credit in-app value.
     try {
       const credit = await app.credit({ quoteId, paymentTxHash: paid.txHash, idempotencyKey, now });
-      return this.inboundSuccess(appId, quoteId, idempotencyKey, credit, paid, receipt);
+      return this.inboundSuccess(appId, quoteId, payer, idempotencyKey, credit, paid, receipt);
     } catch (e) {
       const error = `CREDIT_FAILED: ${msg(e)}`;
       let status: "credited" | "not_found" | "failed" | "unknown" | "lookup_unavailable" = "lookup_unavailable";
@@ -373,7 +373,7 @@ export class ConversionCoordinator {
         try { const st = await app.getCreditStatus(idempotencyKey); status = st.status; credit = st.credit; }
         catch { status = "unknown"; }
       }
-      if (status === "credited" && credit) return this.inboundSuccess(appId, quoteId, idempotencyKey, credit, paid, receipt);
+      if (status === "credited" && credit) return this.inboundSuccess(appId, quoteId, payer, idempotencyKey, credit, paid, receipt);
       const confirmedNotCredited = (status === "not_found" || status === "failed" || status === "lookup_unavailable") && !isAmbiguousError(e);
       if (!confirmedNotCredited) {
         this.pendingInbound.set(idempotencyKey, { app, quote, payer, paid, idempotencyKey, receipt, fingerprint });
@@ -384,11 +384,11 @@ export class ConversionCoordinator {
     }
   }
 
-  private async inboundSuccess(appId: string, quoteId: string, key: string, credit: ValueCredit, paid: { txHash: `0x${string}`; mode: SettlementMode }, receipt: ReceiptFn): Promise<ConvertInboundResult> {
+  private async inboundSuccess(appId: string, quoteId: string, payer: `0x${string}`, key: string, credit: ValueCredit, paid: { txHash: `0x${string}`; mode: SettlementMode }, receipt: ReceiptFn): Promise<ConvertInboundResult> {
     let releaseTxHash: `0x${string}` | undefined;
     let releaseError: string | undefined;
     if (this.settler.releaseInbound) {
-      try { releaseTxHash = (await this.settler.releaseInbound({ appId, quoteId, idempotencyKey: `${key}:release` })).txHash; }
+      try { releaseTxHash = (await this.settler.releaseInbound({ appId, quoteId, payer, idempotencyKey: `${key}:release` })).txHash; }
       catch (e) { releaseError = msg(e); }
     }
     return {
@@ -419,7 +419,7 @@ export class ConversionCoordinator {
     let st: Awaited<ReturnType<NonNullable<PartnerValueApp["getCreditStatus"]>>>;
     try { st = await p.app.getCreditStatus(idempotencyKey); } catch (e) { return pendingResult(msg(e)); }
     let result: ConvertInboundResult;
-    if (st.status === "credited" && st.credit) result = await this.inboundSuccess(p.quote.appId, p.quote.quoteId, idempotencyKey, st.credit, p.paid, p.receipt);
+    if (st.status === "credited" && st.credit) result = await this.inboundSuccess(p.quote.appId, p.quote.quoteId, p.payer, idempotencyKey, st.credit, p.paid, p.receipt);
     else if (st.status === "not_found" || st.status === "failed") result = await this.refundInbound(p.quote.appId, p.quote, p.payer, idempotencyKey, p.paid, `CREDIT_FAILED: reconciled as ${st.status}`, p.receipt);
     else return pendingResult(`status ${st.status}`);
     this.pendingInbound.delete(idempotencyKey);

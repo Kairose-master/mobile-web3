@@ -1,7 +1,9 @@
-import { keccak256, toHex, type Account, type Chain, type PublicClient, type Transport, type WalletClient } from "viem";
+import { encodeAbiParameters, keccak256, toHex, type Account, type Chain, type PublicClient, type Transport, type WalletClient } from "viem";
 
 type Addr = `0x${string}`;
 type Hex = `0x${string}`;
+
+const INBOUND_ESCROW_INPUTS = [{ name: "payer", type: "address" }, { name: "conversionId", type: "bytes32" }] as const;
 
 /** Solidity struct OwnerApprovalData. Field order matches the EIP-712 OwnerApproval type. */
 export const OWNER_APPROVAL_COMPONENTS = [
@@ -51,9 +53,11 @@ export const OKRW_CONVERSION_POOL_ABI = [
   { type: "function", name: "revokeNonce", stateMutability: "nonpayable", inputs: [{ name: "nonce", type: "uint256" }], outputs: [] },
   { type: "function", name: "usedOwnerNonces", stateMutability: "view", inputs: [{ name: "owner", type: "address" }, { name: "nonce", type: "uint256" }], outputs: [{ type: "bool" }] },
   { type: "function", name: "depositInbound", stateMutability: "payable", inputs: [{ name: "conversionId", type: "bytes32" }, { name: "payer", type: "address" }], outputs: [] },
-  { type: "function", name: "releaseInbound", stateMutability: "nonpayable", inputs: [{ name: "conversionId", type: "bytes32" }], outputs: [] },
-  { type: "function", name: "refundInbound", stateMutability: "nonpayable", inputs: [{ name: "conversionId", type: "bytes32" }], outputs: [] },
-  { type: "function", name: "getInboundEscrow", stateMutability: "view", inputs: [{ name: "conversionId", type: "bytes32" }], outputs: [{ name: "state", type: "uint8" }, { name: "payer", type: "address" }, { name: "amount", type: "uint256" }] },
+  { type: "function", name: "releaseInbound", stateMutability: "nonpayable", inputs: INBOUND_ESCROW_INPUTS, outputs: [] },
+  { type: "function", name: "refundInbound", stateMutability: "nonpayable", inputs: INBOUND_ESCROW_INPUTS, outputs: [] },
+  { type: "function", name: "getInboundEscrow", stateMutability: "view", inputs: INBOUND_ESCROW_INPUTS, outputs: [{ name: "state", type: "uint8" }, { name: "recordedPayer", type: "address" }, { name: "amount", type: "uint256" }] },
+  { type: "function", name: "inboundEscrowKey", stateMutability: "pure", inputs: INBOUND_ESCROW_INPUTS, outputs: [{ type: "bytes32" }] },
+  { type: "function", name: "escrows", stateMutability: "view", inputs: [{ type: "bytes32" }], outputs: [{ name: "state", type: "uint8" }, { name: "payer", type: "address" }, { name: "amount", type: "uint256" }] },
   { type: "event", name: "Funded", inputs: [{ name: "from", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }] },
   { type: "event", name: "Withdrawn", inputs: [{ name: "issuer", type: "address", indexed: true }, { name: "to", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }] },
   { type: "event", name: "Settled", inputs: [{ name: "conversionId", type: "bytes32", indexed: true }, { name: "recipient", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }] },
@@ -67,6 +71,7 @@ export const OKRW_CONVERSION_POOL_ABI = [
   { type: "event", name: "OwnerRevoked", inputs: [{ name: "partnerIdHash", type: "bytes32", indexed: true }, { name: "owner", type: "address", indexed: true }] },
   { type: "error", name: "NotIssuer", inputs: [] },
   { type: "error", name: "NotCoordinator", inputs: [] },
+  { type: "error", name: "NotPayerOrCoordinator", inputs: [] },
   { type: "error", name: "Paused", inputs: [] },
   { type: "error", name: "ZeroAddress", inputs: [] },
   { type: "error", name: "ZeroAmount", inputs: [] },
@@ -100,6 +105,16 @@ export function normalizeConversionKey(idempotencyKey: string): string {
 /** bytes32 on-chain conversion id = keccak256(normalized idempotency key). */
 export function conversionIdFromKey(idempotencyKey: string): Hex {
   return keccak256(toHex(normalizeConversionKey(idempotencyKey)));
+}
+
+function inboundEscrowArgs(payer: Addr, conversionId: Hex) {
+  if (!payer) throw new Error("INBOUND_PAYER_REQUIRED");
+  return [payer, conversionId] as const;
+}
+
+/** Storage key for the pool's `escrows(bytes32)` getter. */
+export function inboundEscrowKey(payer: Addr, conversionId: Hex): Hex {
+  return keccak256(encodeAbiParameters(INBOUND_ESCROW_INPUTS, inboundEscrowArgs(payer, conversionId)));
 }
 
 type Uint = bigint | number | string;
@@ -212,16 +227,16 @@ export class OkrwConversionPoolClient {
     return this.write("settleOutboundWithOwnerApproval", [approval, signature]);
   }
   depositInbound(conversionId: Hex, payer: Addr, amountWei: bigint) { return this.write("depositInbound", [conversionId, payer], amountWei); }
-  releaseInbound(conversionId: Hex) { return this.write("releaseInbound", [conversionId]); }
-  refundInbound(conversionId: Hex) { return this.write("refundInbound", [conversionId]); }
+  releaseInbound(payer: Addr, conversionId: Hex) { return this.write("releaseInbound", inboundEscrowArgs(payer, conversionId)); }
+  refundInbound(payer: Addr, conversionId: Hex) { return this.write("refundInbound", inboundEscrowArgs(payer, conversionId)); }
 
   async getOutboundStatus(conversionId: Hex): Promise<{ isSettled: boolean; recipient: Addr; amount: bigint }> {
     const [isSettled, recipient, amount] = await this.publicClient.readContract({ address: this.poolAddress, abi: OKRW_CONVERSION_POOL_ABI, functionName: "getOutboundStatus", args: [conversionId] });
     return { isSettled, recipient, amount };
   }
-  async getInboundEscrow(conversionId: Hex): Promise<{ state: InboundEscrowState; payer: Addr; amount: bigint }> {
-    const [s, payer, amount] = await this.publicClient.readContract({ address: this.poolAddress, abi: OKRW_CONVERSION_POOL_ABI, functionName: "getInboundEscrow", args: [conversionId] });
-    return { state: ESCROW_STATES[s] ?? "none", payer, amount };
+  async getInboundEscrow(payer: Addr, conversionId: Hex): Promise<{ state: InboundEscrowState; payer: Addr; amount: bigint }> {
+    const [s, recordedPayer, amount] = await this.publicClient.readContract({ address: this.poolAddress, abi: OKRW_CONVERSION_POOL_ABI, functionName: "getInboundEscrow", args: inboundEscrowArgs(payer, conversionId) });
+    return { state: ESCROW_STATES[s] ?? "none", payer: recordedPayer, amount };
   }
   async getPoolBalance(): Promise<{ total: bigint; available: bigint; escrowed: bigint }> {
     const read = (functionName: "poolBalance" | "availablePoolBalance" | "totalEscrowed") =>
@@ -236,6 +251,7 @@ export class OkrwConversionPoolClient {
    * from the wallet account on behalf of `payer` (in production the payer would sign depositInbound directly).
    * The signed pool approval (provided directly or by `getOwnerApproval`) must use the idempotency-derived conversion ID.
    * Idempotent: re-checks on-chain state before writing so retries never double-pay.
+   * Inbound reads and retries require the original payer; a conversion ID alone can identify many escrows.
    */
   toOkrwPoolSettler(opts: PoolSettlerOptions = {}) {
     const scale = opts.minorToWei ?? 1n;
@@ -269,29 +285,29 @@ export class OkrwConversionPoolClient {
         if (i.appPoolAddress.toLowerCase() !== this.poolAddress.toLowerCase()) throw new Error("APP_POOL_MISMATCH");
         const id = conversionIdFromKey(i.idempotencyKey);
         const wei = i.amountOkrwMinor * scale;
-        const e = await this.getInboundEscrow(id);
+        const e = await this.getInboundEscrow(i.payer, id);
         if (e.state !== "none") {
           if (e.payer.toLowerCase() !== i.payer.toLowerCase() || e.amount !== wei) throw new Error("IDEMPOTENCY_KEY_CONFLICT");
           return done(NOOP);
         }
         return done(await this.depositInbound(id, i.payer, wei));
       },
-      releaseInbound: async (i: { idempotencyKey: string }) => {
+      releaseInbound: async (i: { idempotencyKey: string; payer: Addr }) => {
         const id = conversionIdFromKey(i.idempotencyKey);
-        const e = await this.getInboundEscrow(id);
+        const e = await this.getInboundEscrow(i.payer, id);
         if (e.state === "released") return done(NOOP);
         if (e.state !== "escrowed") throw new Error(`ESCROW_BAD_STATE: ${e.state}`);
-        return done(await this.releaseInbound(id));
+        return done(await this.releaseInbound(i.payer, id));
       },
       refundFromAppPool: async (i: { appId: string; quoteId: string; payer: Addr; appPoolAddress: Addr; amountOkrwMinor: bigint; reason: string; idempotencyKey: string }) => {
         const id = conversionIdFromKey(i.idempotencyKey);
-        const e = await this.getInboundEscrow(id);
+        const e = await this.getInboundEscrow(i.payer, id);
         if (e.state === "refunded") return done(NOOP);
         if (e.state !== "escrowed") throw new Error(`ESCROW_BAD_STATE: ${e.state}`);
-        return done(await this.refundInbound(id));
+        return done(await this.refundInbound(i.payer, id));
       },
-      getInboundEscrowStatus: async (idempotencyKey: string) => {
-        const result = await this.getInboundEscrow(conversionIdFromKey(idempotencyKey));
+      getInboundEscrowStatus: async (idempotencyKey: string, payer: Addr) => {
+        const result = await this.getInboundEscrow(payer, conversionIdFromKey(idempotencyKey));
         return { ...result, status: result.state };
       },
     };

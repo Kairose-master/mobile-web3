@@ -32,13 +32,13 @@ contract Reenterer {
         pool.settleOutboundWithOwnerApproval(a, sig);
     }
     function doDeposit(bytes32 i) external payable { pool.depositInbound{value: msg.value}(i, payable(address(this))); }
-    function doRefund(bytes32 i) external { pool.refundInbound(i); }
+    function doRefund(bytes32 i) external { pool.refundInbound(address(this), i); }
     receive() external payable {
         if (mode == 1) {
             (bool ok, ) = address(pool).call(reentry);
             require(ok, "re-entry refused");
         }
-        else if (mode == 2) pool.refundInbound(id);
+        else if (mode == 2) pool.refundInbound(address(this), id);
     }
 }
 
@@ -112,7 +112,7 @@ contract OkrwConversionPoolTest {
         require(pool.poolBalance() == 500 * OKRW && pool.totalEscrowed() == 500 * OKRW, "escrow intact");
         // refund still works after the drain
         vm.prank(coord);
-        pool.refundInbound(bytes32("in1"));
+        pool.refundInbound(alice, bytes32("in1"));
         require(pool.poolBalance() == 0, "empty");
     }
 
@@ -183,17 +183,17 @@ contract OkrwConversionPoolTest {
     function testDepositRelease() public {
         vm.prank(alice);
         pool.depositInbound{value: 300 * OKRW}(bytes32("in1"), alice);
-        (OkrwConversionPool.EscrowState st, address p, uint256 a) = pool.getInboundEscrow(bytes32("in1"));
+        (OkrwConversionPool.EscrowState st, address p, uint256 a) = pool.getInboundEscrow(alice, bytes32("in1"));
         require(st == OkrwConversionPool.EscrowState.Escrowed && p == alice && a == 300 * OKRW, "escrowed");
         require(pool.totalEscrowed() == 300 * OKRW, "total");
         vm.prank(coord);
-        pool.releaseInbound(bytes32("in1"));
-        (st, , ) = pool.getInboundEscrow(bytes32("in1"));
+        pool.releaseInbound(alice, bytes32("in1"));
+        (st, , ) = pool.getInboundEscrow(alice, bytes32("in1"));
         require(st == OkrwConversionPool.EscrowState.Released, "released");
         require(pool.totalEscrowed() == 0 && pool.availablePoolBalance() == 5300 * OKRW, "liquidity");
         vm.expectRevert(abi.encodeWithSelector(OkrwConversionPool.InvalidEscrowState.selector, bytes32("in1"), OkrwConversionPool.EscrowState.Released));
         vm.prank(coord);
-        pool.refundInbound(bytes32("in1"));
+        pool.refundInbound(alice, bytes32("in1"));
     }
 
     function testDepositRefund() public {
@@ -202,14 +202,74 @@ contract OkrwConversionPoolTest {
         pool.depositInbound{value: 300 * OKRW}(bytes32("in2"), alice);
         require(alice.balance == before - 300 * OKRW, "debited");
         vm.prank(coord);
-        pool.refundInbound(bytes32("in2"));
+        pool.refundInbound(alice, bytes32("in2"));
         require(alice.balance == before, "refunded");
-        (OkrwConversionPool.EscrowState st, , ) = pool.getInboundEscrow(bytes32("in2"));
+        (OkrwConversionPool.EscrowState st, , ) = pool.getInboundEscrow(alice, bytes32("in2"));
         require(st == OkrwConversionPool.EscrowState.Refunded, "state");
         require(pool.poolBalance() == 5000 * OKRW && pool.totalEscrowed() == 0, "pool");
         vm.expectRevert(abi.encodeWithSelector(OkrwConversionPool.InvalidEscrowState.selector, bytes32("in2"), OkrwConversionPool.EscrowState.Refunded));
         vm.prank(coord);
-        pool.releaseInbound(bytes32("in2"));
+        pool.releaseInbound(alice, bytes32("in2"));
+    }
+
+    function testDifferentPayersCanDepositSameConversionId() public {
+        bytes32 id = bytes32("shared");
+        vm.deal(bob, 1);
+        vm.prank(bob);
+        pool.depositInbound{value: 1}(id, bob);
+        vm.prank(alice);
+        pool.depositInbound{value: 300 * OKRW}(id, alice);
+
+        bytes32 bobKey = keccak256(abi.encode(bob, id));
+        require(pool.inboundEscrowKey(bob, id) == bobKey, "key encoding");
+        (OkrwConversionPool.EscrowState st, address p, uint256 a) = pool.escrows(bobKey);
+        require(st == OkrwConversionPool.EscrowState.Escrowed && p == bob && a == 1, "bob escrow");
+        _assertAliceEscrow(id);
+        require(pool.totalEscrowed() == 300 * OKRW + 1, "two escrows");
+
+        vm.prank(coord);
+        pool.releaseInbound(bob, id);
+        _assertAliceEscrow(id);
+        require(pool.totalEscrowed() == 300 * OKRW, "only bob released");
+    }
+
+    function testCannotDepositForAnotherPayerUnlessCoordinator() public {
+        bytes32 id = bytes32("sponsored");
+        vm.deal(bob, 1);
+        vm.expectRevert(OkrwConversionPool.NotPayerOrCoordinator.selector);
+        vm.prank(bob);
+        pool.depositInbound{value: 1}(id, alice);
+
+        uint256 before = alice.balance;
+        vm.deal(coord, 300 * OKRW);
+        vm.prank(coord);
+        pool.depositInbound{value: 300 * OKRW}(id, alice);
+        _assertAliceEscrow(id);
+        vm.prank(coord);
+        pool.refundInbound(alice, id);
+        require(alice.balance == before + 300 * OKRW && coord.balance == 0, "refund pays recorded payer");
+    }
+
+    function testWrongPayerCannotReleaseOrRefundAliceEscrow() public {
+        bytes32 id = bytes32("wrong-payer");
+        vm.prank(alice);
+        pool.depositInbound{value: 300 * OKRW}(id, alice);
+        bytes memory missing = abi.encodeWithSelector(
+            OkrwConversionPool.InvalidEscrowState.selector, id, OkrwConversionPool.EscrowState.None
+        );
+        vm.startPrank(coord);
+        vm.expectRevert(missing);
+        pool.releaseInbound(bob, id);
+        vm.expectRevert(missing);
+        pool.refundInbound(bob, id);
+        vm.stopPrank();
+        _assertAliceEscrow(id);
+        require(pool.totalEscrowed() == 300 * OKRW, "escrow preserved");
+    }
+
+    function _assertAliceEscrow(bytes32 id) private view {
+        (OkrwConversionPool.EscrowState st, address p, uint256 a) = pool.getInboundEscrow(alice, id);
+        require(st == OkrwConversionPool.EscrowState.Escrowed && p == alice && a == 300 * OKRW, "alice escrow");
     }
 
     function testDuplicateDepositReverts() public {
@@ -220,7 +280,7 @@ contract OkrwConversionPoolTest {
         pool.depositInbound{value: 1}(bytes32("d"), alice);
         // also after release, the id cannot be reused
         vm.prank(coord);
-        pool.releaseInbound(bytes32("d"));
+        pool.releaseInbound(alice, bytes32("d"));
         vm.expectRevert(abi.encodeWithSelector(OkrwConversionPool.DuplicateConversion.selector, bytes32("d")));
         vm.prank(alice);
         pool.depositInbound{value: 1}(bytes32("d"), alice);
@@ -240,7 +300,7 @@ contract OkrwConversionPoolTest {
     function testUnknownEscrowReverts() public {
         vm.expectRevert(abi.encodeWithSelector(OkrwConversionPool.InvalidEscrowState.selector, bytes32("x"), OkrwConversionPool.EscrowState.None));
         vm.prank(coord);
-        pool.releaseInbound(bytes32("x"));
+        pool.releaseInbound(alice, bytes32("x"));
     }
 
     // ---- access control ----
@@ -251,9 +311,9 @@ contract OkrwConversionPoolTest {
         vm.expectRevert(OkrwConversionPool.NotCoordinator.selector);
         pool.settleOutboundWithOwnerApproval(a, sig);
         vm.expectRevert(OkrwConversionPool.NotCoordinator.selector);
-        pool.releaseInbound(bytes32("u"));
+        pool.releaseInbound(alice, bytes32("u"));
         vm.expectRevert(OkrwConversionPool.NotCoordinator.selector);
-        pool.refundInbound(bytes32("u"));
+        pool.refundInbound(alice, bytes32("u"));
         vm.expectRevert(OkrwConversionPool.NotIssuer.selector);
         pool.setCoordinator(alice);
         vm.expectRevert(OkrwConversionPool.NotIssuer.selector);
@@ -306,7 +366,7 @@ contract OkrwConversionPoolTest {
         r.arm(2, id);
         vm.expectRevert(OkrwConversionPool.TransferFailed.selector);
         r.doRefund(id);
-        (OkrwConversionPool.EscrowState st, , uint256 a) = pool.getInboundEscrow(id);
+        (OkrwConversionPool.EscrowState st, , uint256 a) = pool.getInboundEscrow(address(r), id);
         require(st == OkrwConversionPool.EscrowState.Escrowed && a == 100 * OKRW, "still escrowed");
         require(pool.totalEscrowed() == 100 * OKRW && pool.poolBalance() == 5100 * OKRW, "no double refund");
         r.arm(0, bytes32(0));

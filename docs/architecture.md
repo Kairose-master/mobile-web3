@@ -198,15 +198,16 @@ The adapter's status lookup does not match the interface yet: it returns `{ isSe
 Outbound   settleOutboundWithOwnerApproval(approval, signature)
 
 Inbound    depositInbound(conversionId, payer)     None -> Escrowed
-             |- releaseInbound(conversionId)       Escrowed -> Released (joins pool liquidity)
-             `- refundInbound(conversionId)        Escrowed -> Refunded (returned to the payer)
+             |- releaseInbound(payer, conversionId)  Escrowed -> Released (joins pool liquidity)
+             `- refundInbound(payer, conversionId)   Escrowed -> Refunded (returned to the payer)
 ```
 
+- Inbound escrow is scoped to `(payer, conversionId)`. Use `getInboundEscrow(payer, conversionId)`, or `escrows(inboundEscrowKey(payer, conversionId))` for the raw record. Only the named payer or the coordinator can fund that pair.
 - Escrowed funds are excluded from liquidity, so they cannot be withdrawn or paid out.
 - Every outbound payment needs an EIP-712 signature from `approval.owner`, and only the coordinator can submit it. The signature covers all approval fields, and its domain binds the chain, contract and partner.
 - `approval.agent` is signed but is not compared with the caller, because the agent requests conversions and has no authority to settle them.
 - The contract does not know which owner belongs to which account or quote. It trusts the coordinator for that.
-- Each conversion ID works once. A repeat reverts with `DuplicateConversion`. Each owner nonce also works once.
+- An outbound conversion ID works once; an inbound ID works once per payer. A repeat reverts with `DuplicateConversion`. Each owner nonce also works once.
 - State is recorded before OKRW is sent, and `withdraw`, `settleOutboundWithOwnerApproval` and the escrow functions are guarded against reentrancy.
 
 ---
