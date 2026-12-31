@@ -1,4 +1,4 @@
-**언어:** [English](./README.md) | 한국어
+**언어:** [English](./README.md) | 한국어 | [简体中文](./README.zh.md) | [日本語](./README.ja.md)
 
 # mobile-web3
 

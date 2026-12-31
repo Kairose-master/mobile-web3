@@ -1,0 +1,15 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "mobile-web3 TypeScript API",
+  "entryPoints": ["../packages/*/src/index.ts"],
+  "tsconfig": "./tsconfig.api.json",
+  "plugin": ["typedoc-plugin-markdown"],
+  "out": "site/api",
+  "entryFileName": "index.md",
+  "readme": "none",
+  "excludeInternal": true,
+  "excludeExternals": true,
+  "expandObjects": false,
+  "expandParameters": false,
+  "sourceLinkTemplate": "https://github.com/Kairose-master/mobile-web3/blob/{gitRevision}/{path}#L{line}"
+}
