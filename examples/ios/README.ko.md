@@ -77,20 +77,20 @@ pnpm demo:ios --manual --record out.mp4
 
 - `qwen2.5:3b`를 받은 [Ollama](https://ollama.com) 또는 다른 OpenAI 호환 엔드포인트
 - `MAROO_COORDINATOR_ADDRESS`와 `MAROO_COORDINATOR_PRIVATE_KEY`가 있는 `~/.mobile-web3/maroo-testnet.env`(권한 `600`). 이 계정은 풀의 코디네이터여야 하고 가스로 쓸 tOKRW가 있어야 합니다.
-- 풀의 충분한 tOKRW 잔액. 기본 풀 [`0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd`](https://explorer-testnet.maroo.io/address/0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd)에는 2026-12-31(KST) 종단 간 테스트 후 99.8 tOKRW가 남아 있었습니다. 데모 실행 전에 잔액을 확인하세요.
+- 풀의 충분한 tOKRW 잔액. 기본 풀 [`0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF`](https://explorer-testnet.maroo.io/address/0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF)에는 기록된 테스트넷 실행 후 98.9 tOKRW가 남아 있었습니다. 데모 실행 전에 잔액을 확인하세요.
 
-서버는 셸이나 env 파일의 `MAROO_CONVERSION_POOL_ADDRESS`, `pnpm maroo:deploy`가 남긴 로컬 기록, 위의 기본 풀 순서로 풀을 선택합니다. 예전 설정이 남아 있으면 [폐기한 컨트랙트](../../docs/deployments/maroo-testnet.md#old-contract-retired)가 선택될 수 있으므로 아래 명령에서는 주소를 직접 지정합니다.
+서버는 셸이나 env 파일의 `MAROO_CONVERSION_POOL_ADDRESS`, `pnpm maroo:deploy`가 남긴 로컬 기록, 위의 기본 풀 순서로 풀을 선택합니다. 예전 설정이 남아 있으면 [교체되었거나 폐기된 풀](../../docs/deployments/maroo-testnet.md)이 선택될 수 있으므로 아래 명령에서는 주소를 직접 지정합니다.
 
 포트 8788을 쓰는 다른 데모를 종료한 뒤 실행하세요.
 
 ```bash
 ollama pull qwen2.5:3b
 pnpm install && pnpm build
-MAROO_CONVERSION_POOL_ADDRESS=0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd \
+MAROO_CONVERSION_POOL_ADDRESS=0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF \
   pnpm demo:llm-agent --network maroo
 ```
 
-서버가 `contract=0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd`를 출력하는지 확인하세요.
+서버가 `contract=0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF`를 출력하는지 확인하세요.
 
 두 번째 터미널에서 iOS 17 이상 시뮬레이터를 골라 두 앱을 설치합니다.
 
@@ -120,7 +120,7 @@ MW3 Wallet을 먼저 열어 주소를 등록한 다음 **MW3 AI Agent**를 여�
 
 **이전 컨트랙트의 과거 기록입니다.** 메인테이너가 Maroo 테스트넷에서 iOS 앱 두 개 사이의 정산을 확인했습니다: [`0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), 블록 22394. 40포인트를 2 tOKRW로 바꾼 이 정산은 [이전 컨트랙트](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), 즉 구버전(서명 없는 settle 포함, 폐기)에서 실행했습니다. [배포 기록](../../docs/deployments/maroo-testnet.md#ios-app-to-app-settlement-old-contract)을 참고하세요.
 
-**이전 기본 풀에서는 스크립트로만 실행했습니다.** 2026-12-31에 이 흐름을 그대로 따르는 스크립트 `pnpm maroo:e2e --points 20`으로 [이전 기본 풀](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF)에서 20포인트를 0.2 tOKRW로 정산했습니다: [`0x66a74487fb471975edbc554e4575010e752540c134e24b305f2a056650434a3b`](https://explorer-testnet.maroo.io/tx/0x66a74487fb471975edbc554e4575010e752540c134e24b305f2a056650434a3b), 블록 74632. 같은 승인을 다시 제출하자 거부되었습니다. 현재 풀에서 iOS 앱 자체를 실행한 기록은 아직 없습니다. [실행 기록](../../docs/deployments/maroo-testnet.md#settlement-and-replay-2026-12-31-re-run)을 참고하세요.
+**이전 기본 풀에서는 스크립트로만 실행했습니다.** 2026-12-31에 이 흐름을 그대로 따르는 스크립트 `pnpm maroo:e2e --points 20`으로 [이전 기본 풀](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF)에서 20포인트를 0.2 tOKRW로 정산했습니다: [`0x66a74487fb471975edbc554e4575010e752540c134e24b305f2a056650434a3b`](https://explorer-testnet.maroo.io/tx/0x66a74487fb471975edbc554e4575010e752540c134e24b305f2a056650434a3b), 블록 74632. 같은 승인을 다시 제출하자 거부되었습니다. 2027-01-01(KST)에 현재 풀 [`0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF`](https://explorer-testnet.maroo.io/address/0x8B3bD5Ffbd6C91a5c0B40E5C5D216239A6C44AbF)에서 별도의 iOS LLM 에이전트 데모를 실행했습니다. 정산은 [`0x225d02cb9e33ce9bfdf3d6cecea078281016306e96612ca3044b9ac7e0a9b52e`](https://explorer-testnet.maroo.io/tx/0x225d02cb9e33ce9bfdf3d6cecea078281016306e96612ca3044b9ac7e0a9b52e), 블록 125662이고, 같은 승인의 재사용은 [`0xc3cb7908a450410a62428af1267963441d1fea3acede1afd30d94da38727e958`](https://explorer-testnet.maroo.io/tx/0xc3cb7908a450410a62428af1267963441d1fea3acede1afd30d94da38727e958), 블록 125683에서 거부되었습니다. 원래의 iOS 앱 두 개 사이의 정산은 현재 풀에서 다시 실행하지 않았습니다. [실행 기록](../../docs/deployments/maroo-testnet.md#settlement-and-replay-2026-12-31-re-run)을 참고하세요.
 
 ## 문제 해결
 
