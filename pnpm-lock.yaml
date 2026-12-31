@@ -14,6 +14,9 @@ importers:
       '@maroo-chain/viem':
         specifier: ^0.9.0
         version: 0.9.0(typescript@5.9.3)(viem@2.58.15(typescript@5.9.3)(zod@4.6.7))(zod@4.6.7)
+      '@openzeppelin/contracts':
+        specifier: ^5.6.1
+        version: 5.6.1
       viem:
         specifier: ^2.58.15
         version: 2.58.15(typescript@5.9.3)(zod@4.6.7)
@@ -486,6 +489,9 @@ packages:
 
   '@nodable/entities@3.1.0':
     resolution: {integrity: sha512-LsS/DjHr+uDM647Gru/cA8+J3a3HfhttwCKLyuoyN7yXTFCxKBtSgMQBvrW9yNPa2/zDRUNuGPaH5QUFoa4arQ==}
+
+  '@openzeppelin/contracts@5.6.1':
+    resolution: {integrity: sha512-Ly6SlsVJ3mj+b18W3R8gNufB7dTICT105fJhodGAGgyC2oqnBAhqSiNDJ8V8DLY05cCz81GLI0CU5vNYA1EC/w==}
 
   '@rollup/rollup-android-arm-eabi@4.71.1':
     resolution: {integrity: sha512-fjrqCsxCK3mDnavo+hryrEbNpQFq2OzxPdYRPbJMnZ6462VKyv2Y+z8fWh/CZq+ET/vFmluDCRn8qkxt3ZpPUQ==}
@@ -1714,6 +1720,8 @@ snapshots:
       '@noble/hashes': 1.8.0
 
   '@nodable/entities@3.1.0': {}
+
+  '@openzeppelin/contracts@5.6.1': {}
 
   '@rollup/rollup-android-arm-eabi@4.71.1':
     optional: true

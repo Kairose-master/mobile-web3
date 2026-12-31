@@ -11,7 +11,8 @@ Commodity protocol layers are consumed as dependencies under permissive licenses
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | A2A JavaScript SDK | `@a2a-js/sdk` (a2aproject/a2a-js) | 1.3.0 | Apache-2.0 | `packages/a2a` | A2A types, Agent Card, JSON-RPC server transport handler and client (`SendMessage`/`GetTask`/`CancelTask` and v0.3 `message/send`/`tasks/get`/`tasks/cancel`) |
 | Maroo Viem SDK | `@maroo-chain/viem` | 0.9.0 | Apache-2.0 | `packages/web3-settlement` | Maroo actions, PCL policy builder, IAgent / ERC-8004 registry discovery |
-| Maroo Contracts | `@maroo-chain/contracts` | 0.2.0 | Apache-2.0 | root workspace (Foundry remapping) | Maroo precompile Solidity interfaces (reference; `OkrwConversionPool.sol` itself has no imports) |
+| Maroo Contracts | `@maroo-chain/contracts` | 0.2.0 | Apache-2.0 | root workspace (Foundry remapping) | Maroo precompile Solidity interfaces (reference) |
+| OpenZeppelin Contracts | `@openzeppelin/contracts` | 5.6.1 | MIT | `contracts/src/OkrwConversionPool.sol` | `SignatureChecker` for ERC-1271 smart-contract wallet approvals |
 | Viem | `viem` | 2.58.15 | MIT | `packages/web3-settlement` | EVM RPC client, ABI encoding, `eth_getBalance` / `getCode` |
 | x402 Core | `@x402/core` (coinbase/x402) | 2.35.0 | Apache-2.0 | `packages/web3-settlement` | x402 v2 types and HTTP header codecs (`PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE`) used by `x402.ts` and `x402-native.ts` |
 | Mobile MCP | `@mobilenext/mobile-mcp` | 1.0.24 | Apache-2.0 | `packages/phone-control` | Optional secondary device control behind a default-deny allowlist (read/navigation only) |
@@ -60,6 +61,7 @@ MeshKit is Copyright (c) 2026 MeshKit contributors and was created by 이재규 
 
 - `@a2a-js/sdk`, `@maroo-chain/viem`, `@maroo-chain/contracts`, `@x402/core`, and `@mobilenext/mobile-mcp` are distributed under the Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
 - `viem`, `@modelcontextprotocol/sdk`, and `zod` (https://github.com/colinhacks/zod) are distributed under the MIT License (https://opensource.org/license/mit).
+- `@openzeppelin/contracts` is distributed under the [MIT License](https://github.com/OpenZeppelin/openzeppelin-contracts/blob/v5.6.1/LICENSE), Copyright (c) 2016-2026 Zeppelin Group Ltd. The npm package does not include the `LICENSE` file; see the linked upstream license for the full text.
 - `meshkit` (https://github.com/Q00/meshkit) is distributed under the MIT License, Copyright (c) 2026 MeshKit contributors.
 - Foundry is dual-licensed MIT / Apache-2.0 (https://github.com/foundry-rs/foundry).
-- Full license texts for installed npm packages are in `node_modules/<package>/LICENSE`.
+- Where included in the npm package, full license texts are in `node_modules/<package>/LICENSE`.

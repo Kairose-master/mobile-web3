@@ -2,6 +2,7 @@
 pragma solidity ^0.8.18;
 
 import {OkrwConversionPool} from "../src/OkrwConversionPool.sol";
+import {Mock1271Wallet} from "./Mock1271Wallet.sol";
 
 interface Vm {
     function prank(address) external;
@@ -58,6 +59,7 @@ contract OkrwConversionPoolTest {
         vm.deal(alice, 10_000 * OKRW);
         vm.prank(issuer);
         pool.fund{value: 5000 * OKRW}();
+        _registerOwner(PARTNER_A, vm.addr(OWNER_PK));
     }
 
     // ---- funding / withdraw ----
@@ -319,14 +321,20 @@ contract OkrwConversionPoolTest {
         uint256 nonce, address recipient, uint256 amountOut
     );
     event OwnerNonceRevoked(address indexed owner, uint256 indexed nonce);
+    event PartnerRegistrarUpdated(bytes32 indexed partnerIdHash, address indexed registrar);
+    event OwnerRegistered(bytes32 indexed partnerIdHash, address indexed owner, bytes32 indexed accountIdHash);
+    event OwnerRevoked(bytes32 indexed partnerIdHash, address indexed owner);
 
     uint256 constant OWNER_PK = 0xA11CE;
+    bytes32 constant PARTNER_A = keccak256("partner-a");
+    bytes32 constant PARTNER_B = keccak256("partner-b");
+    bytes32 constant ACCOUNT_ID = keccak256("account-1");
     uint256 constant SECP256K1_N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141;
 
     function _approval() internal view returns (OkrwConversionPool.OwnerApprovalData memory a) {
         a.conversionId = keccak256("conversion-1");
         a.quoteHash = keccak256("quote-1");
-        a.partnerIdHash = keccak256("partner-a");
+        a.partnerIdHash = PARTNER_A;
         a.owner = vm.addr(OWNER_PK);
         a.agent = address(0xA6E27);
         a.agentIdHash = keccak256("agent-1");
@@ -384,6 +392,188 @@ contract OkrwConversionPoolTest {
 
     function _err(bytes4 selector) internal pure returns (bytes memory) { return abi.encodeWithSelector(selector); }
 
+    function _registerOwner(bytes32 partner, address owner) internal {
+        vm.prank(issuer);
+        pool.registerOwner(partner, owner, ACCOUNT_ID);
+    }
+
+    function testIssuerRegistersOwner() public {
+        require(!pool.isRegisteredOwner(PARTNER_A, alice), "not registered yet");
+        vm.expectEmit(true, true, true, true, address(pool));
+        emit OwnerRegistered(PARTNER_A, alice, ACCOUNT_ID);
+        _registerOwner(PARTNER_A, alice);
+        require(pool.isRegisteredOwner(PARTNER_A, alice), "registered");
+        require(pool.registeredOwnerAccount(PARTNER_A, alice) == ACCOUNT_ID, "bound account");
+    }
+
+    function testRegistrarRegistersAndRevokesOwner() public {
+        vm.expectEmit(true, true, false, true, address(pool));
+        emit PartnerRegistrarUpdated(PARTNER_B, alice);
+        vm.prank(issuer);
+        pool.setPartnerRegistrar(PARTNER_B, alice);
+        require(pool.partnerRegistrars(PARTNER_B) == alice, "registrar set");
+
+        vm.prank(alice);
+        pool.registerOwner(PARTNER_B, bob, ACCOUNT_ID);
+        require(pool.registeredOwnerAccount(PARTNER_B, bob) == ACCOUNT_ID, "registrar bound account");
+
+        vm.expectEmit(true, true, false, true, address(pool));
+        emit OwnerRevoked(PARTNER_B, bob);
+        vm.prank(alice);
+        pool.revokeOwner(PARTNER_B, bob);
+        require(!pool.isRegisteredOwner(PARTNER_B, bob), "revoked");
+
+        vm.expectEmit(true, true, false, true, address(pool));
+        emit PartnerRegistrarUpdated(PARTNER_B, address(0));
+        vm.prank(issuer);
+        pool.setPartnerRegistrar(PARTNER_B, address(0));
+        require(pool.partnerRegistrars(PARTNER_B) == address(0), "registrar cleared");
+        vm.expectRevert(OkrwConversionPool.NotIssuerOrRegistrar.selector);
+        vm.prank(alice);
+        pool.registerOwner(PARTNER_B, bob, ACCOUNT_ID);
+    }
+
+    function testRegistrarBatchRegistersOwners() public {
+        address[] memory owners = new address[](2);
+        bytes32[] memory accounts = new bytes32[](2);
+        owners[0] = alice;
+        owners[1] = bob;
+        accounts[0] = ACCOUNT_ID;
+        accounts[1] = keccak256("account-2");
+        vm.prank(issuer);
+        pool.setPartnerRegistrar(PARTNER_A, alice);
+        vm.expectEmit(true, true, true, true, address(pool));
+        emit OwnerRegistered(PARTNER_A, owners[0], accounts[0]);
+        vm.expectEmit(true, true, true, true, address(pool));
+        emit OwnerRegistered(PARTNER_A, owners[1], accounts[1]);
+        vm.prank(alice);
+        pool.registerOwners(PARTNER_A, owners, accounts);
+        for (uint256 i = 0; i < owners.length; i++) {
+            require(pool.registeredOwnerAccount(PARTNER_A, owners[i]) == accounts[i], "batch account");
+        }
+    }
+
+    function testOwnerRegistryAuthorizationIsPartnerScoped() public {
+        vm.prank(issuer);
+        pool.setPartnerRegistrar(PARTNER_A, alice);
+
+        vm.expectRevert(OkrwConversionPool.NotIssuer.selector);
+        vm.prank(alice);
+        pool.setPartnerRegistrar(PARTNER_B, alice);
+
+        vm.expectRevert(OkrwConversionPool.NotIssuerOrRegistrar.selector);
+        vm.prank(coord);
+        pool.registerOwner(PARTNER_A, bob, ACCOUNT_ID);
+
+        vm.startPrank(alice);
+        vm.expectRevert(OkrwConversionPool.NotIssuerOrRegistrar.selector);
+        pool.registerOwner(PARTNER_B, bob, ACCOUNT_ID);
+        vm.expectRevert(OkrwConversionPool.NotIssuerOrRegistrar.selector);
+        pool.registerOwners(PARTNER_B, new address[](0), new bytes32[](0));
+        vm.expectRevert(OkrwConversionPool.NotIssuerOrRegistrar.selector);
+        pool.revokeOwner(PARTNER_B, bob);
+        vm.stopPrank();
+    }
+
+    function testOwnerRegistryInputValidation() public {
+        address[] memory owners = new address[](2);
+        owners[0] = alice;
+        bytes32[] memory accounts = new bytes32[](2);
+        accounts[0] = ACCOUNT_ID;
+        accounts[1] = ACCOUNT_ID;
+
+        vm.startPrank(issuer);
+        vm.expectRevert(OkrwConversionPool.ZeroAddress.selector);
+        pool.registerOwner(PARTNER_A, address(0), ACCOUNT_ID);
+        vm.expectRevert(OkrwConversionPool.ZeroAccountId.selector);
+        pool.registerOwner(PARTNER_A, alice, bytes32(0));
+        vm.expectRevert(OkrwConversionPool.ArrayLengthMismatch.selector);
+        pool.registerOwners(PARTNER_A, owners, new bytes32[](1));
+        vm.expectRevert(OkrwConversionPool.ZeroAddress.selector);
+        pool.registerOwners(PARTNER_A, owners, accounts);
+        owners[1] = bob;
+        accounts[1] = bytes32(0);
+        vm.expectRevert(OkrwConversionPool.ZeroAccountId.selector);
+        pool.registerOwners(PARTNER_A, owners, accounts);
+        vm.stopPrank();
+        require(!pool.isRegisteredOwner(PARTNER_A, alice), "invalid batch rolled back");
+    }
+
+    function testUnregisteredOwnerCannotSettle() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        a.owner = vm.addr(0xB0B);
+        _assertUnregisteredApproval(a, _sign(0xB0B, a));
+    }
+
+    function testRevokedOwnerCannotSettle() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        bytes memory sig = _sign(OWNER_PK, a);
+        vm.prank(issuer);
+        pool.revokeOwner(PARTNER_A, a.owner);
+        _assertUnregisteredApproval(a, sig);
+    }
+
+    function testRegistrationDoesNotCarryAcrossPartners() public {
+        OkrwConversionPool.OwnerApprovalData memory a = _approval();
+        require(pool.isRegisteredOwner(PARTNER_A, a.owner), "registered for A");
+        a.partnerIdHash = PARTNER_B;
+        _assertUnregisteredApproval(a, _sign(OWNER_PK, a));
+    }
+
+    function _assertUnregisteredApproval(OkrwConversionPool.OwnerApprovalData memory a, bytes memory sig) internal {
+        require(!pool.isRegisteredOwner(a.partnerIdHash, a.owner), "unregistered");
+        require(pool.verifyOwnerApproval(a, sig), "signature itself valid");
+        _settleReverts(a, sig, abi.encodeWithSelector(OkrwConversionPool.OwnerNotRegistered.selector, a.partnerIdHash, a.owner));
+    }
+
+    function testERC1271SettlesAndConsumesNonce() public {
+        _assertERC1271Settlement(new bytes(65));
+    }
+
+    function testERC1271AcceptsPasskeyStylePayload() public {
+        bytes memory payload = abi.encode(bytes32("authenticatorData"), bytes32("clientData"), uint256(1), uint256(2));
+        require(payload.length > 65, "not an EOA payload");
+        _assertERC1271Settlement(payload);
+    }
+
+    function testERC1271RejectsWrongMagic() public { _assertERC1271Rejection(Mock1271Wallet.Mode.WrongMagic); }
+    function testERC1271RejectsRevertingWallet() public { _assertERC1271Rejection(Mock1271Wallet.Mode.RevertCall); }
+    function testERC1271RejectsEmptyReturn() public { _assertERC1271Rejection(Mock1271Wallet.Mode.EmptyReturn); }
+
+    function _assertERC1271Settlement(bytes memory sig) internal {
+        OkrwConversionPool.OwnerApprovalData memory a = _walletApproval(Mock1271Wallet.Mode.Validate, sig);
+        require(pool.verifyOwnerApproval(a, sig), "wallet approves digest and payload");
+        bytes32 quoteHash = a.quoteHash;
+        a.quoteHash = keccak256("different quote");
+        require(!pool.verifyOwnerApproval(a, sig), "wallet rejects a different digest");
+        _settleReverts(a, sig, _err(OkrwConversionPool.InvalidSignature.selector));
+        a.quoteHash = quoteHash;
+        uint256 before = a.recipient.balance;
+        _settle(a, sig);
+        require(a.recipient.balance == before + a.amountOut, "wallet approval paid");
+        require(pool.usedOwnerNonces(a.owner, a.nonce), "wallet nonce consumed");
+        (bool settled, address recipient, uint256 amount) = pool.getOutboundStatus(a.conversionId);
+        require(settled && recipient == a.recipient && amount == a.amountOut, "wallet settlement recorded");
+        _settleReverts(a, sig, abi.encodeWithSelector(OkrwConversionPool.NonceAlreadyUsed.selector, a.owner, a.nonce));
+    }
+
+    function _assertERC1271Rejection(Mock1271Wallet.Mode mode) internal {
+        bytes memory sig = hex"010203";
+        OkrwConversionPool.OwnerApprovalData memory a = _walletApproval(mode, sig);
+        require(!pool.verifyOwnerApproval(a, sig), "wallet signature rejected");
+        _settleReverts(a, sig, _err(OkrwConversionPool.InvalidSignature.selector));
+    }
+
+    function _walletApproval(Mock1271Wallet.Mode mode, bytes memory sig)
+        internal returns (OkrwConversionPool.OwnerApprovalData memory a)
+    {
+        Mock1271Wallet wallet = new Mock1271Wallet(mode);
+        a = _approval();
+        a.owner = address(wallet);
+        _registerOwner(a.partnerIdHash, a.owner);
+        wallet.approve(pool.ownerApprovalDigest(a), sig);
+    }
+
     /// Expected hashes were generated with viem's hashStruct / hashTypedData, independently of this contract.
     function testOwnerApprovalMatchesViemVectors() public {
         OkrwConversionPool.OwnerApprovalData memory a = _approval();
@@ -424,12 +614,13 @@ contract OkrwConversionPoolTest {
             OWNER_PK,
             keccak256(
                 abi.encodePacked(
-                    "\x19\x01", pool.domainSeparatorForPartner(keccak256("partner-b")), pool.hashOwnerApproval(a)
+                    "\x19\x01", pool.domainSeparatorForPartner(PARTNER_B), pool.hashOwnerApproval(a)
                 )
             )
         );
         _settleReverts(a, abi.encodePacked(r, s, v), _err(OkrwConversionPool.InvalidSignature.selector));
-        a.partnerIdHash = keccak256("partner-b");
+        a.partnerIdHash = PARTNER_B;
+        _registerOwner(PARTNER_B, a.owner); // isolate the signature check from the registry check
         require(!pool.verifyOwnerApproval(a, sig), "partner bound");
         _settleReverts(a, sig, _err(OkrwConversionPool.InvalidSignature.selector));
     }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity ^0.8.18;
 
+import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
+
 /// @title OkrwConversionPool (independent open-source testnet prototype; not affiliated with Maroo)
 /// @notice Issuer-funded pool of NATIVE OKRW (Maroo's gas coin, 18 decimals). OKRW is not an ERC-20 on Maroo:
 ///         value moves via msg.value / address.balance / call{value:}. Inbound conversions are escrowed until the
@@ -52,6 +54,8 @@ contract OkrwConversionPool {
 
     /// @notice Owner nonces consumed by settlement or revoked by the owner. Shared across all partners.
     mapping(address => mapping(uint256 => bool)) public usedOwnerNonces;
+    mapping(bytes32 => address) public partnerRegistrars;
+    mapping(bytes32 => mapping(address => bytes32)) public registeredOwnerAccount;
 
     error NotIssuer();
     error NotCoordinator();
@@ -71,6 +75,10 @@ contract OkrwConversionPool {
     error InvalidSignatureLength();
     error InvalidSignatureS();
     error InvalidSignatureV();
+    error NotIssuerOrRegistrar();
+    error ZeroAccountId();
+    error ArrayLengthMismatch();
+    error OwnerNotRegistered(bytes32 partnerIdHash, address owner);
 
     event Funded(address indexed from, uint256 amount);
     event Withdrawn(address indexed issuer, address indexed to, uint256 amount);
@@ -90,8 +98,15 @@ contract OkrwConversionPool {
         uint256 amountOut
     );
     event OwnerNonceRevoked(address indexed owner, uint256 indexed nonce);
+    event PartnerRegistrarUpdated(bytes32 indexed partnerIdHash, address indexed registrar);
+    event OwnerRegistered(bytes32 indexed partnerIdHash, address indexed owner, bytes32 indexed accountIdHash);
+    event OwnerRevoked(bytes32 indexed partnerIdHash, address indexed owner);
 
     modifier onlyIssuer() { if (msg.sender != issuer) revert NotIssuer(); _; }
+    modifier onlyIssuerOrRegistrar(bytes32 partnerIdHash) {
+        if (msg.sender != issuer && msg.sender != partnerRegistrars[partnerIdHash]) revert NotIssuerOrRegistrar();
+        _;
+    }
     modifier onlyCoordinator() { if (msg.sender != coordinator) revert NotCoordinator(); _; }
     modifier whenNotPaused() { if (paused) revert Paused(); _; }
     modifier nonReentrant() {
@@ -137,6 +152,43 @@ contract OkrwConversionPool {
     function setMaxPerTx(uint256 cap) external onlyIssuer { maxPerTx = cap; emit MaxPerTxUpdated(cap); }
     function setPaused(bool p) external onlyIssuer { paused = p; emit PausedSet(p); }
 
+    // ---- partner owner registry ----
+    function setPartnerRegistrar(bytes32 partnerIdHash, address registrar) external onlyIssuer {
+        partnerRegistrars[partnerIdHash] = registrar;
+        emit PartnerRegistrarUpdated(partnerIdHash, registrar);
+    }
+
+    function isRegisteredOwner(bytes32 partnerIdHash, address owner) external view returns (bool) {
+        return registeredOwnerAccount[partnerIdHash][owner] != bytes32(0);
+    }
+
+    function registerOwner(bytes32 partnerIdHash, address owner, bytes32 accountIdHash)
+        external onlyIssuerOrRegistrar(partnerIdHash)
+    {
+        _registerOwner(partnerIdHash, owner, accountIdHash);
+    }
+
+    function registerOwners(bytes32 partnerIdHash, address[] calldata owners, bytes32[] calldata accountIdHashes)
+        external onlyIssuerOrRegistrar(partnerIdHash)
+    {
+        if (owners.length != accountIdHashes.length) revert ArrayLengthMismatch();
+        for (uint256 i = 0; i < owners.length; i++) {
+            _registerOwner(partnerIdHash, owners[i], accountIdHashes[i]);
+        }
+    }
+
+    function revokeOwner(bytes32 partnerIdHash, address owner) external onlyIssuerOrRegistrar(partnerIdHash) {
+        delete registeredOwnerAccount[partnerIdHash][owner];
+        emit OwnerRevoked(partnerIdHash, owner);
+    }
+
+    function _registerOwner(bytes32 partnerIdHash, address owner, bytes32 accountIdHash) private {
+        if (owner == address(0)) revert ZeroAddress();
+        if (accountIdHash == bytes32(0)) revert ZeroAccountId();
+        registeredOwnerAccount[partnerIdHash][owner] = accountIdHash;
+        emit OwnerRegistered(partnerIdHash, owner, accountIdHash);
+    }
+
     // ---- outbound: pool -> user ----
     function getOutboundStatus(bytes32 conversionId) external view returns (bool isSettled, address recipient, uint256 amount) {
         OutboundSettlement memory s = outboundSettlements[conversionId];
@@ -165,7 +217,7 @@ contract OkrwConversionPool {
     }
 
     /// @notice Checks the signature only: malformed or mismatched signatures return false rather than revert.
-    ///         Deadline, nonce, direction, amount and liquidity are enforced at settlement.
+    ///         Registration, deadline, nonce, direction, amount and liquidity are enforced at settlement.
     function verifyOwnerApproval(OwnerApprovalData calldata approval, bytes calldata signature) public view returns (bool) {
         return _checkSignature(approval, signature) == SignatureStatus.Ok;
     }
@@ -183,8 +235,10 @@ contract OkrwConversionPool {
     ///      recipient, nonce and deadline as well as `agent` and `agentIdHash`, so none can be changed after signing.
     ///      The signing domain binds the chain id, this contract and, through its salt, the partner.
     ///      `agent` and `agentIdHash` are therefore signed statements, not proof that the agent took part.
-    ///      Limits: the contract keeps no registry of owners and does not check `quoteHash` or `amountIn` against a
-    ///      partner's records. It trusts the coordinator to submit only approvals from the right owner for a valid quote.
+    ///      The issuer or the partner's registrar binds the owner to that partner and an `accountIdHash` on-chain.
+    ///      The coordinator cannot invent an arbitrary owner EOA and settle without that owner's registration.
+    ///      The contract does not verify off-chain point balances or validate `quoteHash` or `amountIn` against
+    ///      a partner's records; those checks remain off-chain.
     function settleOutboundWithOwnerApproval(OwnerApprovalData calldata approval, bytes calldata signature)
         external nonReentrant whenNotPaused onlyCoordinator
     {
@@ -192,6 +246,9 @@ contract OkrwConversionPool {
         if (block.timestamp > approval.deadline) revert ApprovalExpired(approval.deadline, block.timestamp);
         if (usedOwnerNonces[approval.owner][approval.nonce]) revert NonceAlreadyUsed(approval.owner, approval.nonce);
         if (approval.owner == address(0) || approval.recipient == address(0)) revert ZeroAddress();
+        if (registeredOwnerAccount[approval.partnerIdHash][approval.owner] == bytes32(0)) {
+            revert OwnerNotRegistered(approval.partnerIdHash, approval.owner);
+        }
         if (approval.amountOut == 0) revert ZeroAmount();
         if (approval.amountOut > maxPerTx) revert ExceedsPerTxCap(approval.amountOut, maxPerTx);
         if (outboundSettlements[approval.conversionId].isSettled) revert DuplicateConversion(approval.conversionId);
@@ -216,6 +273,10 @@ contract OkrwConversionPool {
     function _checkSignature(OwnerApprovalData calldata approval, bytes calldata signature)
         private view returns (SignatureStatus)
     {
+        if (approval.owner.code.length > 0) {
+            return SignatureChecker.isValidERC1271SignatureNow(approval.owner, ownerApprovalDigest(approval), signature)
+                ? SignatureStatus.Ok : SignatureStatus.BadSigner;
+        }
         if (signature.length != 65) return SignatureStatus.BadLength;
         bytes32 r = bytes32(signature[0:32]);
         bytes32 s = bytes32(signature[32:64]);
