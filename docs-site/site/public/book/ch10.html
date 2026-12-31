@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>장 10. 확장 활용 사례, 현재의 보안 한계, 그리고 로드맵 — 모바일 웹3 아키텍처</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+  <h1><a href="index.html">모바일 웹3 아키텍처</a></h1>
+  <div class="author">장진우 (Jinu Jang) 지음</div>
+  <div class="tools"><button id="theme-toggle" type="button">다크/라이트 전환</button></div>
+  <input id="search" type="search" placeholder="본문 검색..." aria-label="본문 검색" />
+  <div id="search-results"></div>
+  <nav><a href="index.html" class="">홈 / 목차</a><div class="part-label">제1부 · 문제 정의와 프로토콜 설계</div><a href="ch01.html" class="">1. 에이전트가 남의 앱에서 돈을 쓸 때 생기는 문제</a><a href="ch02.html" class="">2. 모바일 웹3 v1 프로토콜과 상태 머신</a><div class="part-label">제2부 · 암호학적 승인과 보안 제어</div><a href="ch03.html" class="">3. EIP-712 소유자 승인 v1과 서명 통일</a><a href="ch04.html" class="">4. 정보 흐름 통제(IFC)와 정책 엔진</a><div class="part-label">제3부 · 온체인 정산, 에이전트 연동, 모바일 구현</div><a href="ch05.html" class="">5. OkrwConversionPool 컨트랙트와 Maroo 테스트넷 정산</a><a href="ch06.html" class="">6. MCP 서버와 A2A 에이전트 프로토콜 연동</a><a href="ch07.html" class="">7. MeshKit 앱 간 신뢰 계층과 iOS App2App 데모</a><a href="ch08.html" class="">8. 적합성 테스트와 프로토콜 검증 스위트</a><div class="part-label">제4부 · 생태계 비교, 활용 사례, 그리고 남은 과제</div><a href="ch09.html" class="">9. 기존 생태계와의 비교: AP2, Safe, GIWA</a><a href="ch10.html" class="active">10. 확장 활용 사례, 현재의 보안 한계, 그리고 로드맵</a><div class="part-label">부록</div><a href="glossary.html" class="">용어 풀이</a><a href="sources.html" class="">장별 출처</a></nav>
+</aside>
+  <main>
+    <header class="ch-head">
+  <div class="eyebrow">제4부 · 생태계 비교, 활용 사례, 그리고 남은 과제</div>
+  <h2>장 10. 확장 활용 사례, 현재의 보안 한계, 그리고 로드맵</h2>
+  <p class="kq">현재 0.1.0 프로토타입이 아직 해결하지 못한 보안·운영 한계는 무엇이며, 실제 서비스와 8가지 확장 시나리오로 나아가려면 어떤 단계가 필요한가?</p>
+</header>
+<article><h3 class='sub'>1. 문제와 직관</h3>
+<p>데모가 성공한 다음 날, 사업 담당자가 묻는다. "승인도 되고 재전송도 막혔으니 이제 환불, 공동 구매, 예약 양도에 바로 쓸 수 있지 않은가?" 이 질문에는 두 가지 비약이 있다. 하나는 포인트 전환 프로토콜이 다른 거래의 의미까지 표현한다는 가정이다. 다른 하나는 테스트넷에서 한 번 성공한 정산이 운영 환경의 안전성을 증명한다는 가정이다.</p>
+<p>예약 양도를 생각해 보자. 구매자가 판매자에게 포인트를 전환해 주는 일은 v1으로 표현할 수 있다. 그러나 판매자가 예약을 넘기는 데 동의했는지, 그 예약이 한 번만 이전되는지는 전환 승인에 들어 있지 않다. 돈은 옮겨졌는데 좌석은 그대로 남을 수 있다.</p>
+<p>이 장은 현재 되는 것, 제안된 것, 아직 위험한 것을 나눈다. 좋은 로드맵은 기능 목록이 아니라, 어떤 조건이 충족되기 전에는 무엇을 하지 않을지 정한 목록이기도 하다.</p>
+<h3 class='sub'>2. 설계와 메커니즘</h3>
+<p><b>여덟 시나리오와 v1의 경계</b></p>
+<p>활용 사례 예제는 여덟 시나리오를 제시하면서, v1만으로 전체가 구현되는 것은 없다고 명시한다. 모두 설명을 위한 가상의 아이디어이며 실제 제휴나 서비스가 아니다.</p>
+<table class='mdtable'><thead><tr><th>활용 사례</th><th>v1에서 가능한 부분</th><th>proposed 확장</th></tr></thead><tbody><tr><td>탈퇴 잔액 처리</td><td>남은 포인트의 OKRW 전환</td><td>원화 환불, 이전, 기부, 계정 종료</td></tr><tr><td>보상 합의서</td><td>없음</td><td>고객과 회사의 공동 서명</td></tr><tr><td>에이전트 구매 사용권</td><td>없음</td><td>원화 구매, 사용권 조건, 승인 결제</td></tr><tr><td>조건부 단체 주문</td><td>참가자별 독립 전환</td><td>최소 인원, 조건부 확정</td></tr><tr><td>취소석 넘기기</td><td>구매자에서 판매자로의 전환</td><td>양쪽 승인, 일회성 예약 이전</td></tr><tr><td>각자 분담 정산</td><td>분담액별 독립 전환</td><td>영수증 항목에 연결된 원화 송금</td></tr><tr><td>현장 참여 보상</td><td>없음</td><td>정보 제공 동의와 보상의 결합</td></tr><tr><td>AI 비서 교체 인계</td><td>파트너별 철회와 위임(레벨 2)</td><td>여러 앱의 일괄 승인과 인계 조정</td></tr></tbody></table>
+<p>확장에 필요한 요소는 크게 세 가지다. 첫째는 여러 당사자가 같은 조건에 서명하는 다자 승인이다. 둘째는 인원 충족과 같은 조건에 따라 전체를 확정하거나 취소하는 상태 전이다. 셋째는 예약이나 사용권처럼 금액이 아닌 권리를 한 번만 이전하는 장치다.</p>
+<aside class='sidebox'><div class='box-kicker'>용어 풀이</div><div class='box-title'>v1과 proposed를 가르는 서명 도메인</div><p>활용 사례 폴더에는 두 종류의 샘플이 있다. <code>v1.json</code>은 기존 v1 스키마를 따르는 관련 예제이고, 대응 기능이 없으면 아예 두지 않는다. <code>proposed.json</code>은 이 예제에서만 쓰는 비규범 스키마를 따르는 제안 데이터다.</p><p>제안 승인의 EIP-712 도메인 이름은 <code>MobileWeb3App2AppProposed</code>다. 이름이 다르면 서명 대상 해시도 달라지므로, 제안 승인을 v1 승인으로 제출해도 통과하지 않는다. 문서의 구분을 암호학적 경계로도 만든 셈이다.</p><p>샘플에 <code>signerRole</code> 값이 있어도 그 역할의 권한이 증명되지는 않는다. 누구나 자신을 회사 대표라고 적을 수 있기 때문이다. 검증자는 도메인을 자체 설정으로 확인하고, 권한 있는 서명자를 별도의 신뢰 원천에서 식별해야 한다.</p></aside>
+<p><b>정산은 서버와 원화가 기본이다</b></p>
+<p>활용 사례 문서가 권장하는 기본 정산은 기존 서버와 원화다. 블록체인은 필요한 곳에만 쓴다. 한 회사 안에서 끝나는 거래나, 소액이고 취소가 잦은 거래에서는 일반 서버 방식과 차이가 작다. 온체인 정산의 후보로는 서비스 종료 전에 환불금을 예치하는 경우와 회사 간 정산이 제시된다.</p>
+<p>다만 환불 예치도 현재 컨트랙트로는 완성되지 않는다. 코디네이터만 지급을 제출할 수 있고, 발행사는 풀의 가용 잔액을 출금할 수 있다. 발행사 서버가 꺼진 뒤에도 사용자가 직접 청구하게 하려면 컨트랙트를 수정해야 한다.</p>
+<p><b>가장 중요한 신뢰 경계: 코디네이터</b></p>
+<p>v1 보안 명세는 <code>OkrwConversionPool</code>에 소유자 명부가 없다고 밝힌다. 컨트랙트는 승인서에 적힌 소유자가 실제로 서명했는지를 확인하지만, 그 소유자가 등록된 이용자인지는 모른다.</p>
+<p>그래서 코디네이터 키가 유출되면 다음 공격이 가능하다.</p>
+<pre class='code'>1. 공격자가 새 키 K를 만든다.
+2. K를 소유자로 적은 승인서를 작성한다.
+3. K로 서명한다. 서명 자체는 유효하다.
+4. 탈취한 코디네이터 키로 제출한다.
+5. 컨트랙트는 호출마다 maxPerTx까지 지급할 수 있다.</pre>
+<p>피해자의 서명을 위조한 것이 아니라 새로운 소유자를 만들어 낸 것이다. 정상 이용자가 서명한 조건은 바꿀 수 없지만, 발행사의 풀은 보호되지 않는다. 발행사가 컨트랙트를 일시 정지할 때까지 공격은 반복될 수 있다.</p>
+<aside class='sidebox'><div class='box-kicker'>심화</div><div class='box-title'>건별 한도가 있는데 왜 풀이 비는가</div><p>배포 기록에 적힌 현재 풀의 <code>maxPerTx</code>는 100 tOKRW이고, 남은 잔액은 0.8 tOKRW다. 건별 한도가 잔액보다 크므로 코디네이터 키를 얻은 공격자는 이론상 한 번의 호출로 잔액을 모두 빼낼 수 있다.</p><p>잔액이 더 많더라도 건별 한도만으로는 부족하다. 공격자는 새 키와 새 nonce로 호출을 반복할 수 있기 때문이다. 건별 한도는 한 번의 피해를 줄일 뿐 누적 피해를 막지 못한다.</p><p>보안 명세는 다중 서명 코디네이터, 소유자 명부 또는 파트너가 서명한 견적, 누적 한도 같은 통제를 권한다. 각각 막는 지점이 다르다. 다중 서명은 단일 키 탈취를, 명부는 가짜 소유자를, 누적 한도는 반복 인출을 겨냥한다. 하나만 도입하고 문제가 해결되었다고 보아서는 안 된다.</p></aside>
+<h3 class='sub'>3. 실제 검증 사례</h3>
+<p>Maroo 테스트넷 배포 기록에서 현재 풀 <code>0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF</code>의 실행을 따라가 보자. 이 컨트랙트는 소스 검증을 마쳤지만 외부 감사는 받지 않은 테스트넷 프로토타입이다. 소스 검증은 공개된 코드와 배포된 코드가 일치한다는 뜻이지, 그 코드가 안전하다는 뜻이 아니다.</p>
+<ol><li><b>거절</b>: 소유자가 서명하지 않은 요청은 <code>MW3_INVALID_SCHEMA</code>로 거부되었고 잔액은 변하지 않았다.</li><li><b>승인</b>: 소유자는 20포인트를 0.2 tOKRW로 바꾸는 견적에 EIP-712로 서명했다.</li><li><b>정산</b>: 블록 30403의 <code>0x768fba4f2c836a6d097ad0dfd6c5ddd7a2edca843001db59b30dd1d43d313c13</code>에서 <code>settleOutboundWithOwnerApproval</code>이 성공했다. 소유자 잔액은 4에서 4.2 tOKRW로 늘고, 풀은 1에서 0.8 tOKRW로 줄었다.</li><li><b>재전송 거부</b>: 같은 승인을 다시 제출한 <code>0xbc1e5327f6bfd08e555a0e865fa0568a6311d97b3013beb19170f3015328b28b</code>는 블록 30405에 포함되었지만 <code>NonceAlreadyUsed</code>로 되돌려졌다. 풀 잔액은 0.8 tOKRW로 유지되었다.</li></ol>
+<p>이 기록은 정상 정산과 재전송 방어를 확인해 준다. 그러나 코디네이터 키 탈취, 동시 요청, 장애 복구, 대량 처리를 검증하지는 않는다. 남은 0.8 tOKRW도 실용적인 제약이다. <code>pnpm maroo:e2e</code>의 기본 실행은 2 tOKRW를 지급하므로, 금액을 줄이거나 풀에 먼저 자금을 넣어야 한다.</p>
+<p>비용도 눈여겨볼 만하다. 기록된 코디네이터 잔액은 정산을 거치며 12.787525에서 10.851166 tOKRW로 줄었다. 지급액 0.2 tOKRW보다 감소 폭이 크다. 테스트넷의 한 사례를 메인넷 비용으로 일반화할 수는 없지만, 소액 거래마다 온체인 정산을 붙이기 전에 비용을 따져야 한다는 점은 분명하다.</p>
+<p>활용 사례 쪽의 검증 범위는 더 좁다. 테스트는 스키마, 해시, 메시지 사이의 일관성을 확인하고, 임시 키로 만든 승인이 변조되거나 만료되면 거부되는지 본다. 제안 시나리오 자체를 실행하지는 않는다.</p>
+<h3 class='sub'>4. 다른 장과의 연결</h3>
+<p>장 5는 풀 컨트랙트의 정산 함수와 상태 변화를 다루었다. 이 장의 코디네이터 문제는 그 함수가 무엇을 검증하지 않는지를 살핀 결과다. 장 8의 적합성 테스트는 파트너 서버가 프로토콜 규칙을 따르는지 검사하지만 보안 감사를 대신하지 않는다. 더구나 Maroo에서 실행한 레벨 1 적합성 검사는 폐기된 이전 컨트랙트의 기록이며, 현재 풀에서는 반복되지 않았다. 장 9에서 본 Safe와의 결합은 아래 로드맵의 ERC-1271 단계가 끝나야 가능하다.</p>
+<aside class='sidebox'><div class='box-kicker'>다른 장과의 연결</div><div class='box-title'>폐기는 삭제가 아니다</div><p>장 5에서 다룬 정산 구조는 한 차례 중요한 변경을 거쳤다. CHANGELOG에 따르면 서명 없이 지급하던 <code>settle(bytes32,address,uint256)</code> 함수가 제거되었고, 외부 지급은 <code>settleOutboundWithOwnerApproval</code>로만 이루어진다.</p><p>그러나 이전 컨트랙트 <code>0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732</code>는 여전히 체인에 존재한다. 여기서 폐기란 저장소가 더는 사용하지 않는다는 뜻이다. 배포 기록은 2026-12-30 기준으로 이 컨트랙트가 일시 정지되지도 않았다고 적는다. 이 주소를 사용하거나 자금을 보내서는 안 된다.</p><p>배포된 컨트랙트는 서버 코드처럼 덮어쓸 수 없다. 새 버전을 낼 때는 이전 버전의 자금 회수, 정지, 환경 변수 교체까지 하나의 작업으로 계획해야 한다.</p></aside>
+<h3 class='sub'>5. 설계상 한계와 흔한 오해</h3>
+<p>코디네이터 외에도 보안 명세가 공개한 공백이 있다. 참조 서버는 기본적으로 호출자를 인증하지 않고 상태를 메모리에 둔다. 위임 한도는 한 프로세스 안에서만 추적되므로 여러 인스턴스를 띄우면 초과될 수 있다. ERC-1271을 지원하지 않아 소유자는 다중 서명 지갑으로 승인할 수 없다. 인바운드 전환의 <code>OwnerApproval</code>도 온체인에서 검증되지 않으며, 예치 행위 자체가 소유자의 온체인 행동으로 간주된다.</p>
+<p>이를 바탕으로 한 로드맵은 다음과 같다. 순서는 이 책의 제안이며, 저장소가 약속한 일정이 아니다.</p>
+<ol><li><b>신뢰 축소</b>: 소유자 명부나 파트너 서명 견적, 누적 한도, 다중 서명 코디네이터를 도입한다.</li><li><b>운영 기반</b>: 호출자 인증, 영속 저장소, 원자적 한도 기록, 감사 로그를 갖춘다.</li><li><b>지갑 확장</b>: <code>OwnerApproval</code> 검증에 ERC-1271을 추가하고, 외부 호출에 따르는 위험을 시험한다.</li><li><b>검증 강화</b>: 퍼징으로 예상 밖의 입력을, 불변식 테스트로 "한 승인은 한 번만 지급된다" 같은 성질을 확인한다.</li><li><b>외부 감사</b>: 독립된 전문가의 감사를 받고, 발견 사항을 고친 뒤 재검증한다.</li><li><b>제한적 실증</b>: 법률 검토를 거쳐 작은 범위에서 시작한다.</li></ol>
+<p>외부 감사 전이라도 체인과 실제 자금을 쓰지 않는 실증은 가능하다. 활용 사례 문서도 작은 앱 두 곳에서 실증용 포인트로 시작하는 4~6주짜리 첫 실증을 제안한다. 반대로 소유자 명부와 감사 없이 메인넷에 실제 자금을 넣는 일은 순서를 건너뛰는 것이다.</p>
+<p>흔한 오해도 짚어 두자. 명부를 도입한다고 모든 문제가 끝나지는 않는다. 명부를 고칠 권한이 다시 단일 키에 있으면 신뢰 지점이 자리만 옮긴다. 감사 역시 특정 시점의 코드에 대한 검토이지 영구 보증이 아니다. 서명은 승인 사실을 보여 줄 뿐, 서버의 지급을 강제하거나 사용자를 불리한 조건에서 지켜 주지 못한다.</p>
+<h3 class='sub'>6. 핵심 정리</h3>
+<aside class='keybox'><div class='box-kicker'>핵심 정리</div><ul><li>여덟 활용 사례는 모두 proposed 확장이 필요하며, v1만으로 완성되는 것은 없다. 현재 풀은 정상 정산과 재전송 거부를 보였지만, 잔액 0.8 tOKRW의 미감사 테스트넷 프로토타입이다. 소유자 명부가 없으므로 코디네이터 키가 유출되면 가짜 소유자의 승인으로 풀이 비워질 수 있다. 기본 정산은 기존 서버와 원화이며, 블록체인은 필요가 분명한 곳에만 쓴다. 신뢰 축소, 운영 기반, ERC-1271, 퍼징·불변식 테스트, 외부 감사를 거치기 전에는 메인넷 실자금에 투입하지 않는다.</li></ul></aside></article>
+<section class="sources-box">
+  <h3>이 장의 확인 출처</h3>
+  <ul><li><a href="https://github.com/Kairose-master/mobile-web3/blob/c5d25942/examples/use-cases/README.ko.md" target="_blank" rel="noopener">mobile-web3 활용 사례 예제 (한국어)</a> — <code>https://github.com/Kairose-master/mobile-web3/blob/c5d25942/examples/use-cases/README.ko.md</code></li><li><a href="https://github.com/Kairose-master/mobile-web3/blob/c5d25942/docs/deployments/maroo-testnet.md" target="_blank" rel="noopener">Maroo 테스트넷 배포 기록</a> — <code>https://github.com/Kairose-master/mobile-web3/blob/c5d25942/docs/deployments/maroo-testnet.md</code></li><li><a href="https://github.com/Kairose-master/mobile-web3/blob/c5d25942/docs/spec/v1/SECURITY.md" target="_blank" rel="noopener">Mobile-Web3 v1 보안 명세</a> — <code>https://github.com/Kairose-master/mobile-web3/blob/c5d25942/docs/spec/v1/SECURITY.md</code></li><li><a href="https://github.com/Kairose-master/mobile-web3/blob/c5d25942/CHANGELOG.md" target="_blank" rel="noopener">CHANGELOG.md</a> — <code>https://github.com/Kairose-master/mobile-web3/blob/c5d25942/CHANGELOG.md</code></li></ul>
+</section>
+<div class="pager"><a href="ch09.html">← 장 9. 기존 생태계와의 비교: AP2, Safe, GIWA</a><a href="glossary.html">부록: 용어 풀이 →</a></div>
+
+    <div class="notice">
+      © 2026 장진우 (Jinu Jang). 이 책은 AI의 도움을 받아 제작하였음. Apache-2.0 오픈소스 프로젝트
+      <a href="https://github.com/Kairose-master/mobile-web3">Kairose-master/mobile-web3</a> (커밋 <code>c5d25942</code>) 기준.
+      법률·규제 자문이 아니며, 본문의 스마트 컨트랙트는 Maroo 테스트넷 프로토타입 기준이다.
+    </div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
