@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { ContextItem } from "@mobile-web3/shared";
+import { hashQuote, signOwnerApproval } from "@mobile-web3/protocol";
+import { generatePrivateKey } from "viem/accounts";
 import { filterContextForModel, ApprovalAuthority, ApprovalVerifier, PolicyEngine, DEFAULT_MODEL_SAFE_SENSITIVITIES } from "../index.js";
 
 const items: ContextItem[] = [
@@ -37,6 +39,19 @@ function ownerPair() {
 const address = "0x1111111111111111111111111111111111111111";
 const otherAddress = "0x2222222222222222222222222222222222222222";
 
+/** An outbound conversion context whose quote was issued at `issuedAt` and lives for 60 seconds. */
+function conversion(quoteId: string, amountIn: string, issuedAt: number) {
+  const fields = {
+    protocolVersion: "1.0" as const, quoteId, partnerId: "app.test", userId: "user", direction: "outbound" as const,
+    assetSymbol: "POINT", amountIn, amountOut: amountIn, rateNumerator: "1", rateDenominator: "1",
+    appPoolAddress: otherAddress as `0x${string}`, issuedAt, expiresAt: issuedAt + 60,
+  };
+  return {
+    actionType: "payment" as const, action: "value.convert", callerAgentId: "agent", recipient: address,
+    payload: { quote: { ...fields, quoteHash: hashQuote(fields) } },
+  };
+}
+
 describe("OwnerApproval", () => {
   const base = { actionType: "send" as const, appId: "org.example.notes", action: "note.share", callerAgentId: "agent", recipient: "alice", payload: { msg: "hi" } };
   it("accepts once, then rejects replay", async () => {
@@ -46,8 +61,6 @@ describe("OwnerApproval", () => {
     expect(await verifier.consumeApproval(t, base)).toMatchObject({ ok: false, code: "APPROVAL_REPLAYED" });
   });
   it("treats equivalent decimal encodings as one nonce", async () => {
-    const { generatePrivateKey } = await import("viem/accounts");
-    const { signOwnerApproval } = await import("@mobile-web3/protocol");
     const privateKey = generatePrivateKey();
     const owner = new ApprovalAuthority(privateKey);
     const verifier = new ApprovalVerifier({ ownerAddress: owner.ownerAddress, deployment: owner.deployment });
@@ -74,6 +87,34 @@ describe("OwnerApproval", () => {
     expect(await verifier.consumeApproval(t, { ...ctx, recipient: otherAddress })).toMatchObject({ ok: false, code: "APPROVAL_RECIPIENT_MISMATCH" });
     expect(await verifier.consumeApproval(t, { ...ctx, now: 62_000 })).toMatchObject({ ok: false, code: "APPROVAL_EXPIRED" });
     expect(await verifier.consumeApproval(t, { ...ctx, now: 61_999 })).toMatchObject({ ok: true });
+  });
+  it.each([
+    ["the same second", 1000],
+    ["the next second", 1001],
+  ])("reports an approval for another quote issued in %s as a mismatch", async (_label, otherIssuedAt) => {
+    const { owner, verifier } = ownerPair();
+    const now = 1_001_000;
+    const quote = conversion("q-large", "9000", 1000);
+    const other = conversion("q-small", "100", otherIssuedAt);
+    const token = await owner.issueOneTimeApproval({ ...other, ttlSeconds: 120, now });
+    expect(await verifier.consumeApproval(token, { ...quote, now })).toMatchObject({ ok: false, code: "APPROVAL_PAYLOAD_MISMATCH" });
+    expect(verifier.isSpent(token.message.nonce)).toBe(false);
+  });
+  it("still rejects a matching approval that outlives its quote, and any approval once the quote has expired", async () => {
+    const privateKey = generatePrivateKey();
+    const owner = new ApprovalAuthority(privateKey);
+    const verifier = new ApprovalVerifier({ ownerAddress: owner.ownerAddress, deployment: owner.deployment });
+    const now = 1_001_000;
+    const quote = conversion("q", "100", 1000);
+    const { domain, message } = await owner.issueOneTimeApproval({ ...quote, ttlSeconds: 120, now });
+    expect(message.deadline).toBe(1060);
+    const tooLong = await signOwnerApproval({ privateKey, domain, message: { ...message, deadline: 1061 } });
+    for (const at of [now, 1_061_000]) {
+      expect(await verifier.consumeApproval(tooLong, { ...quote, now: at })).toMatchObject({ ok: false, code: "APPROVAL_EXPIRED" });
+    }
+    const other = await owner.issueOneTimeApproval({ ...conversion("q-later", "100", 1030), ttlSeconds: 120, now: 1_031_000 });
+    expect(await verifier.consumeApproval(other, { ...quote, now: 1_061_000 })).toMatchObject({ ok: false, code: "APPROVAL_EXPIRED" });
+    expect(verifier.isSpent(message.nonce)).toBe(false);
   });
   it("rejects tampered signed fields and foreign issuers", async () => {
     const { owner, verifier } = ownerPair();

@@ -99,7 +99,7 @@ export class ApprovalVerifier {
       const { nonce: wireNonce, deadline, ...signed } = m;
       const nonce = BigInt(wireNonce).toString();
       if (this.isSpent(nonce)) return fail("APPROVAL_REPLAYED", "approval nonce already spent");
-      if (deadline > expected.expiresAt || nowSec > expected.expiresAt) return fail("APPROVAL_EXPIRED", "approval extends beyond the quote or the quote expired");
+      if (nowSec > expected.expiresAt) return fail("APPROVAL_EXPIRED", "the quote expired");
       if (signed.recipient.toLowerCase() !== expected.message.recipient) return fail("APPROVAL_RECIPIENT_MISMATCH", "recipient mismatch");
       for (const key of Object.keys(expected.message) as Array<keyof typeof signed>) {
         const value = signed[key];
@@ -107,6 +107,8 @@ export class ApprovalVerifier {
           return fail("APPROVAL_PAYLOAD_MISMATCH", `${key} does not match the request`);
         }
       }
+      // Compare with this quote's expiry only after the binding checks: an approval for another quote has its own deadline.
+      if (deadline > expected.expiresAt) return fail("APPROVAL_EXPIRED", "approval extends beyond the quote");
       return { ok: true, nonce };
     } catch {
       return fail("APPROVAL_MALFORMED", "invalid approval or request context");

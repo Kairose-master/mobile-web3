@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createDemoRuntime, runAllScenarios, USER_WALLET, OKRW, INITIAL_USER_OKRW } from "../runtime.js";
 import { runCliDemo } from "../cli-demo.js";
 import { resolveLang } from "../lang.js";
@@ -40,6 +40,16 @@ describe("demo runtime E2E", () => {
       expect((await runCliDemo((s) => lines.push(s), { lang })).allPassed).toBe(true);
       expect(lines.join("\n").includes("한별 카드")).toBe(lang === "ko");
       for (const l of lines) expect(width(l), l).toBeLessThanOrEqual(100);
+    }
+  });
+
+  it("CLI demo reports the same checks when the clock crosses seconds between steps", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_800_000_000_900 });
+    try {
+      const { results } = await runCliDemo(() => { vi.setSystemTime(Date.now() + 1_000); });
+      expect(results.filter((r) => !r.pass)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
     }
   });
 
