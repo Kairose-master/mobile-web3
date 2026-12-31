@@ -43,8 +43,7 @@ function protocolExtension(protocolVersion: string, specUrl: string, erc8004?: E
   return {
     uri: specUrl,
     description:
-      "References the Mobile-Web3 App2App Protocol. Informational: this agent authenticates requests with " +
-      "Ed25519 envelopes and does not claim v1 conformance.",
+      "Uses v1 EIP-712 owner approvals with Ed25519 transport envelopes. This is not a partner HTTP conformance claim.",
     required: false,
     params: { protocolId: APP2APP_PROTOCOL_ID, protocolVersion, specUrl, ...(erc8004 ? { erc8004: { ...erc8004 } } : {}) },
   };
@@ -73,7 +72,7 @@ export function buildConversionAgentCard(opts: ConversionAgentCardOptions): Prot
     name: "Mobile-Web3 Conversion Agent",
     description:
       "Testnet prototype agent that quotes and converts in-app value to OKRW on a user's behalf. " +
-      "All requests must be Ed25519-signed envelopes; conversions require a user one-time approval token." + limit,
+      "Requests use Ed25519 transport signatures; conversions require the owner's one-time v1 EIP-712 approval." + limit,
     supportedInterfaces: [{ url: `${base}/a2a`, protocolBinding: "JSONRPC", tenant: "", protocolVersion: "1.0" },
       { url: `${base}/a2a`, protocolBinding: "JSONRPC", tenant: "", protocolVersion: "0.3" }],
     provider: { organization: "Mobile-Web3 open-source testnet prototype", url: base },
@@ -88,7 +87,7 @@ export function buildConversionAgentCard(opts: ConversionAgentCardOptions): Prot
         "Request a quote converting in-app value (points/credits) to OKRW on the user's behalf.",
         ["app2app", "quote", "okrw"], ['{"skill":"app2app.quote","input":{"appId":"demo","amount":"1000"}}']),
       skill(SKILL_CONVERT, "In-app value to OKRW conversion",
-        "Request an OKRW conversion within agent spending limits; requires the user's one-time approval token.",
+        "Request an OKRW conversion within agent spending limits; pass a v1 EIP-712 OwnerApproval as input.approvalToken.",
         ["app2app", "convert", "okrw", "approval-required"],
         ['{"skill":"app2app.convert","input":{"appId":"demo","amount":"1000","approvalToken":{}}}']),
     ],

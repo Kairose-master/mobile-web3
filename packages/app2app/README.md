@@ -1,6 +1,6 @@
 # @mobile-web3/app2app
 
-The core of the SDK. It defines the interface a partner app implements and the coordinator that converts in-app points to OKRW and back. An agent can request a conversion; the coordinator runs it only if the policy evaluator accepts the owner's approval of that exact quote.
+The core of the SDK. An agent can request a conversion; the coordinator runs it only if the policy evaluator accepts the owner's v1 EIP-712 approval for that exact quote. Ed25519 signs receipts, not owner approvals.
 
 ## Key exports
 
@@ -18,11 +18,11 @@ The core of the SDK. It defines the interface a partner app implements and the c
 
 ```ts
 import { ConversionCoordinator, ReceiptIssuer, createHanbyeolCardApp } from "@mobile-web3/app2app";
-import { ApprovalAuthority, PolicyEngine } from "@mobile-web3/policy-ifc";
+import { ApprovalAuthority, ApprovalVerifier, PolicyEngine } from "@mobile-web3/policy-ifc";
 import { LocalOkrwSimulatorSettler } from "@mobile-web3/mcp-server"; // Local simulation
 
 const owner = new ApprovalAuthority();
-const policy = new PolicyEngine({ authority: owner });
+const policy = new PolicyEngine({ authority: new ApprovalVerifier({ ownerAddress: owner.ownerAddress, deployment: owner.deployment }) });
 const settler = new LocalOkrwSimulatorSettler();
 settler.fundPool(1_000n * 10n ** 18n);
 
@@ -39,8 +39,8 @@ const quote = await app.getQuote({ userId: "user-demo", amountIn: 100n });
 const payload = coordinator.buildConsentPayload(quote, recipient);
 
 // This step belongs to the owner, not the agent.
-const approvalToken = owner.issueOneTimeApproval({
-  actionType: "payment", recipient, payload, scope: "app2app.convert", ttlSeconds: 60,
+const approvalToken = await owner.issueOneTimeApproval({
+  actionType: "payment", action: "value.convert", callerAgentId: "agent.assistant", recipient, payload, ttlSeconds: 60,
 });
 
 const result = await coordinator.convert({
@@ -55,7 +55,7 @@ To connect your own app, follow the [custom partner app example](../../examples/
 
 - `ValueAppManifest.fictional` is fixed to `true`, and `registerApp` rejects anything else. This version supports fictional sample apps only.
 - The coordinator keeps its idempotency and pending-reconciliation records in memory.
-- `App2AppRouter` falls back to `DefaultFailClosedEvaluator`, which does not verify approval signatures. Pass a full policy evaluator for real use.
+- `App2AppRouter` defaults to `DefaultFailClosedEvaluator`, which refuses high-risk actions. Configure a trusted verifier to run them with owner approval.
 
 ## License
 

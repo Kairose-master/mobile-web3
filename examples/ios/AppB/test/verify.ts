@@ -1,11 +1,18 @@
-// Compares signatures made by App B's code on the iOS Simulator with viem and packages/protocol.
+// Compares signatures made by App B's code, on the iOS Simulator or macOS, with viem and packages/protocol.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { hashTypedData, recoverAddress, recoverTypedDataAddress, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { buildApp2AppDomain, EIP712_TYPES, verifyOwnerApproval } from "../../../../packages/protocol/dist/index.js";
 
-const [udid, binary, script] = process.argv.slice(2) as [string, string, string];
+const [target, binary, script, network] = process.argv.slice(2) as [string, string, string, string];
+const CHAINS: Record<string, { chainId: number; label: string }> = {
+  anvil: { chainId: 31337, label: "local chain 31337" },
+  maroo: { chainId: 4100101, label: "Maroo testnet chain 4100101" },
+};
+const chain = CHAINS[network];
+assert(chain, `unknown network ${network}`);
+const otherChains = [1, 450815, ...Object.values(CHAINS).map((c) => c.chainId)].filter((id) => id !== chain.chainId);
 
 // SPEC.md section 5.7. The key is the public Anvil account #0: TEST-ONLY.
 const SPEC_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
@@ -34,14 +41,15 @@ function makeQuote(owner: string, domain: any, message: any, formatted: any) {
   };
 }
 
-function runOnSimulator(key: Hex, quote: unknown) {
+function runWallet(key: Hex, quote: unknown) {
   const payload = Buffer.from(JSON.stringify(quote)).toString("base64url");
-  const out = execFileSync("xcrun", ["simctl", "spawn", udid, binary, script, key, payload], { encoding: "utf8" });
+  const command = target === "--macos" ? [binary] : ["xcrun", "simctl", "spawn", target, binary];
+  const out = execFileSync(command[0]!, [...command.slice(1), script, key, payload], { encoding: "utf8" });
   return JSON.parse(out) as { address: Hex; digest?: Hex; callback?: string; error?: string };
 }
 
 async function checkSigned(key: Hex, quote: any, params: any) {
-  const result = runOnSimulator(key, quote);
+  const result = runWallet(key, quote);
   assert.equal(result.error, undefined);
   const callback = JSON.parse(Buffer.from(result.callback!, "base64url").toString());
   const { signature, ...unsigned } = callback.approval;
@@ -74,13 +82,18 @@ const specSalt = "0x00d8c3793a978389250b3c9314b550615fcbe4b57c43e5cae7e9ad2620ab
 const specContract = "0x5fbdb2315678afecb367f032d93f642f64180aa3";
 const specDomain = { name: "MobileWeb3App2App", version: "1", chainId: 31337, verifyingContract: specContract, salt: specSalt };
 const specQuote = makeQuote(specOwner, specDomain, specMessage, specFormatted);
-const specResult = runOnSimulator(SPEC_KEY, specQuote);
-assert.equal(specResult.digest, SPEC_DIGEST);
-assert.equal(JSON.parse(Buffer.from(specResult.callback!, "base64url").toString()).approval.signature, SPEC_SIGNATURE);
-console.log("ok - SPEC.md 5.7 digest and signature match exactly");
+const specResult = runWallet(SPEC_KEY, specQuote);
+if (chain.chainId === specDomain.chainId) {
+  assert.equal(specResult.digest, SPEC_DIGEST);
+  assert.equal(JSON.parse(Buffer.from(specResult.callback!, "base64url").toString()).approval.signature, SPEC_SIGNATURE);
+  console.log("ok - SPEC.md 5.7 digest and signature match exactly");
+} else {
+  assert(specResult.error && !specResult.callback, "the chain 31337 vector must be refused");
+  console.log(`ok - refuses the SPEC.md 5.7 vector: ${specResult.error}`);
+}
 
 // Random keys and nonces with the demo amounts.
-const params = { chainId: 31337, verifyingContract: "0x5FbDB2315678afecb367f032d93F642f64180aa3" as Hex, partnerId: "partner.example" };
+const params = { chainId: chain.chainId, verifyingContract: "0x5FbDB2315678afecb367f032d93F642f64180aa3" as Hex, partnerId: "partner.example" };
 const domain = buildApp2AppDomain(params);
 const demoFormatted = { amountInFormatted: "20,000", amountOutFormatted: "1,000" };
 const demoQuote = (key: Hex) => makeQuote(privateKeyToAccount(key).address, domain, {
@@ -101,7 +114,6 @@ const refusals: Record<string, (q: any) => void> = {
   "tampered signed amount": (q) => { q.approval.message.amountIn = "200000"; },
   "other recipient": (q) => { q.recipient = q.approval.message.recipient = specOwner; },
   "other owner": (q) => { q.approval.message.owner = specOwner; },
-  "other chain": (q) => { q.approval.domain.chainId = 1; },
   "other partner salt": (q) => { q.approval.domain.salt = `0x${"22".repeat(32)}`; },
   "inbound direction": (q) => { q.approval.message.direction = 1; },
   "expired quote": (q) => { q.deadline = q.approval.message.deadline = 1; },
@@ -110,7 +122,17 @@ const refusals: Record<string, (q: any) => void> = {
 for (const [name, change] of Object.entries(refusals)) {
   const quote = structuredClone(demoQuote(key));
   change(quote);
-  const { error, callback } = runOnSimulator(key, quote);
+  const { error, callback } = runWallet(key, quote);
   assert(error && !callback, `${name} must be refused`);
   console.log(`ok - refuses ${name}: ${error}`);
+}
+
+// Every other chain, including the other build's, must be refused because of the pin.
+for (const chainId of otherChains) {
+  const quote = structuredClone(demoQuote(key));
+  quote.approval.domain.chainId = chainId;
+  const { error, callback } = runWallet(key, quote);
+  assert.equal(error, `This demo wallet signs only for ${chain.label}.`);
+  assert.equal(callback, undefined);
+  console.log(`ok - refuses chain ${chainId}: ${error}`);
 }

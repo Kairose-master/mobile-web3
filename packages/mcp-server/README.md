@@ -1,6 +1,6 @@
 # @mobile-web3/mcp-server
 
-Lets an MCP host such as Claude Desktop, Claude Code, or Cursor check balances, get quotes, and request conversions. The server only ever holds the owner's **public** key and cannot approve its own requests.
+Lets an MCP host check balances, get quotes, and request conversions. The server knows only the owner's EVM address and cannot sign its own requests.
 
 ## Key exports & binaries
 
@@ -10,21 +10,21 @@ Lets an MCP host such as Claude Desktop, Claude Code, or Cursor check balances, 
 | `createLocalSimulationRuntime` | Fictional apps, an in-memory ledger, a policy engine, and a coordinator |
 | `LocalOkrwSimulatorSettler` | In-memory `OkrwPoolSettler` |
 | `MCP_TOOL_NAMES`, `APPS_RESOURCE_URI` | Tool names and the `mobile-web3://apps` resource |
-| `mobile-web3-mcp` | Stdio MCP server (`dist/cli.js`), accepts `--owner-public-key[-file]` or `MOBILE_WEB3_OWNER_PUBLIC_KEY[_FILE]` |
-| `mobile-web3-owner-signer` | Standalone owner-signer CLI (`dist/owner-signer-cli.js`): `keygen`, `pubkey`, `sign` |
+| `mobile-web3-mcp` | Stdio MCP server (`dist/cli.js`), accepts `--owner-address[-file]` or `MOBILE_WEB3_OWNER_ADDRESS[_FILE]` |
+| `mobile-web3-owner-signer` | Standalone owner-signer CLI (`dist/owner-signer-cli.js`): `keygen`, `address`, `sign` |
 
 Tools: `list_apps`, `get_balance`, `get_outbound_quote`, `get_inbound_quote`, `request_outbound_conversion`, `request_inbound_conversion`, `reconcile_conversion`.
 
 ## Owner approval workflow
 
-1. Generate an Ed25519 owner keypair outside the MCP server:
+1. Generate a dedicated local simulation key outside the MCP server:
    ```bash
-   node packages/mcp-server/dist/owner-signer-cli.js keygen --out ~/.mobile-web3/owner.pem
+   node packages/mcp-server/dist/owner-signer-cli.js keygen --out ~/mw3-local-owner.key
    ```
-2. Start `mobile-web3-mcp` with **only the owner's public key** (`--owner-public-key-file` or `MOBILE_WEB3_OWNER_PUBLIC_KEY_FILE`). Private keys are refused by the server.
-3. The agent calls a quote tool and receives a `consentPayload` bound to the exact app, amount, rate, recipient, and expiry (default 300s, configurable via `--quote-ttl-sec` / `MOBILE_WEB3_QUOTE_TTL_SEC`).
-4. The owner reviews and signs the quote with `mobile-web3-owner-signer sign --key ~/.mobile-web3/owner.pem --quote ...`.
-5. The agent passes the signed `approvalToken` to the conversion tool. The server and coordinator verify the signature, quote binding, expiry, spending limits, and single-use nonce.
+2. Start `mobile-web3-mcp --owner-address <printed-address>`. Do not give the server the key file.
+3. The agent supplies `callerAgentId` and receives the v1 `quote` plus `approvalRequest` context (quote TTL defaults to 300 seconds).
+4. The owner signs the full result with `mobile-web3-owner-signer sign --key ~/mw3-local-owner.key --quote quote.json` and reviews the summary before sharing the envelope.
+5. The agent passes the signed envelope as `approval` with the same quote ID, agent ID and recipient (or payer). The coordinator verifies the signature, quote binding, deadline, nonce and spending limits.
 
 See [`docs/mcp-setup.md`](../../docs/mcp-setup.md) for copy-pasteable configs for Claude Desktop, Claude Code, Cursor, and generic MCP hosts.
 
@@ -32,13 +32,15 @@ See [`docs/mcp-setup.md`](../../docs/mcp-setup.md) for copy-pasteable configs fo
 
 The server's `description` and `websiteUrl`, returned in `serverInfo` when a host connects, reference App2App `protocolVersion` `1.0` and its specification. This is separate from the MCP protocol version that the host negotiates. See the MCP binding section of the [v1 specification](../../docs/spec/v1/SPEC.md).
 
-**Public-key-only invariant:** the server MUST hold only the owner's public key. It must never receive, store or generate a usable owner signing key, and it cannot approve its own requests. Signing always happens outside the server.
+**Address-only configuration:** the server never receives, stores or generates an owner signing key. Signing happens outside the server.
 
-The current tools take an Ed25519 `approvalToken`, not the EIP-712 `OwnerApproval` defined in v1, and return their existing error codes rather than `MW3_*` codes. The metadata is a reference to the specification, not a claim of conformance.
+The tools take the v1 EIP-712 `OwnerApproval` envelope and reject legacy Ed25519 approvals. Ed25519 partner receipts or transport signatures are not owner approvals. The runtime still uses its own tool error codes and does not implement the partner HTTP API.
+
+For the bundled simulator, the EIP-712 domain uses chain ID `31337`, verifying address `0x000000000000000000000000000000000000a221`, and the partner ID as specified in v1. The simulator's conversion ID is the Keccak-256 hash of the canonical JSON array `[direction, partnerId, quoteId, payer]`, where `payer` is a lowercase address for inbound or `null` for outbound. This is a signing namespace, not a deployed contract. `callerAgentId` is bound to the approval but is not an authenticated MCP identity.
 
 ## Limits
 
-- Without an external owner public key, `mobile-web3-mcp` logs a warning to stderr and keeps conversions locked (listing apps, balances, and quotes still work).
+- Without an owner address, `mobile-web3-mcp` logs a warning to stderr and keeps conversions locked (listing apps, balances, and quotes still work).
 - The bundled runtime is a local simulation with fictional apps and no real funds. Its state is lost on restart.
 
 ## License

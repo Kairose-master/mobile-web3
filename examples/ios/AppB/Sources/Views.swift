@@ -1,13 +1,5 @@
 import SwiftUI
 
-private func chainName(_ id: Int) -> String {
-    switch id {
-    case 4_100_101: return "Maroo Testnet"
-    case 31_337: return "Local Anvil"
-    default: return "chain \(id)"
-    }
-}
-
 extension Color {
     static let brand = Color(red: 0.02, green: 0.47, blue: 0.30)
     static let brandSoft = Color(red: 0.90, green: 0.96, blue: 0.93)
@@ -19,7 +11,7 @@ struct RootView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("DEMO KEY - local testing only")
+            Text(WalletNetwork.keyNotice)
                 .font(.subheadline.bold())
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 9)
@@ -102,7 +94,7 @@ struct HomeView: View {
     }
 }
 
-/// Every value here except the partner's name comes from the EIP-712 message or domain being signed.
+/// The amounts and signed fields come from EIP-712; the network name and coin label are fixed by this build.
 struct ApprovalView: View {
     @EnvironmentObject private var model: WalletModel
     let request: WalletModel.Request
@@ -119,7 +111,7 @@ struct ApprovalView: View {
                         Card {
                             AmountRow(title: "You give", value: message.pointsText, unit: "points", id: "b.amountIn")
                             Divider()
-                            AmountRow(title: "You receive", value: message.okrwText, unit: "OKRW", id: "b.amountOut")
+                            AmountRow(title: "You receive", value: message.okrwText, unit: WalletNetwork.coin, id: "b.amountOut")
                         }
                         Card {
                             Field("Requested by (name not signed)", request.partnerName, id: "b.partner")
@@ -128,7 +120,7 @@ struct ApprovalView: View {
                                 ? "\(message.expiry.formatted(date: .omitted, time: .standard)) (\(secondsLeft / 60)m \(secondsLeft % 60)s left)"
                                 : "Expired", id: "b.deadline")
                             Field("Nonce", message.nonce, mono: true, id: "b.nonce")
-                            Field("Contract on \(chainName(domain.chainId))", domain.verifyingContract,
+                            Field("Contract on \(WalletNetwork.displayName)", domain.verifyingContract,
                                   mono: true, id: "b.contract")
                         }
                         Card {

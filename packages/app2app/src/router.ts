@@ -1,5 +1,4 @@
 import {
-  sha256Hex,
   type ActionCategory,
   type AppCallRequest,
   type AppCallResult,
@@ -21,30 +20,17 @@ export type ScreenControlFallback = (req: AppCallRequest) => Promise<unknown>;
 const HIGH_RISK: ReadonlySet<ActionCategory> = new Set(["payment", "send", "delete"]);
 
 /**
- * Minimal built-in fail-closed evaluator. Denies covert / lockscreen / OS-protection
- * bypass, and requires a present, unexpired, single-use approval token bound to the
- * action and recipient for high-risk categories. It does NOT verify token signatures;
- * inject a full evaluator (e.g. @mobile-web3/policy-ifc) for production use.
+ * Without a trusted verifier, high-risk actions cannot run. Inject a policy
+ * evaluator configured with a trusted owner to enable signed approvals.
  */
 export class DefaultFailClosedEvaluator implements PolicyEvaluator {
-  private readonly usedNonces = new Set<string>();
-  constructor(private readonly now: () => number = Date.now) {}
-
   evaluate(req: PolicyEvaluationRequest): PolicyEvaluationResult {
     if (req.covert) return { decision: "deny", reasonCode: "COVERT_DENIED", reason: "Covert actions are never permitted" };
     if (req.bypassLockscreen) return { decision: "deny", reasonCode: "LOCKSCREEN_BYPASS_DENIED", reason: "Lockscreen bypass is never permitted" };
     if (req.bypassOsProtection) return { decision: "deny", reasonCode: "OS_BYPASS_DENIED", reason: "OS protection bypass is never permitted" };
     if (!HIGH_RISK.has(req.actionType)) return { decision: "allow", reasonCode: "LOW_RISK", reason: "Low-risk action" };
-    const t = req.approvalToken;
-    if (!t) return { decision: "require-owner-approval", reasonCode: "APPROVAL_REQUIRED", reason: "Owner approval token required" };
-    if (t.actionType !== req.actionType || t.recipient !== req.recipient)
-      return { decision: "deny", reasonCode: "TOKEN_SCOPE_MISMATCH", reason: "Approval token does not match action/recipient" };
-    if (t.payloadHash && t.payloadHash !== sha256Hex(req.payload))
-      return { decision: "deny", reasonCode: "TOKEN_PAYLOAD_MISMATCH", reason: "Approval token payload hash mismatch" };
-    if (this.now() > t.expiresAt) return { decision: "deny", reasonCode: "TOKEN_EXPIRED", reason: "Approval token expired" };
-    if (this.usedNonces.has(t.nonce)) return { decision: "deny", reasonCode: "TOKEN_REPLAY", reason: "Approval token already used" };
-    this.usedNonces.add(t.nonce);
-    return { decision: "allow", reasonCode: "OWNER_APPROVED", reason: "Owner approval verified", consumedNonce: t.nonce };
+    if (!req.approvalToken) return { decision: "require-owner-approval", reasonCode: "APPROVAL_REQUIRED", reason: "Owner approval required" };
+    return { decision: "deny", reasonCode: "APPROVAL_VERIFIER_NOT_CONFIGURED", reason: "No trusted owner verifier configured" };
   }
 }
 
@@ -117,6 +103,9 @@ export class App2AppRouter {
     try {
       decision = await this.policy.evaluate({
         actionType,
+        appId: req.appId,
+        action: req.action,
+        callerAgentId: req.callerAgentId,
         recipient: req.recipient,
         payload: req.payload,
         covert: req.covert,
@@ -131,11 +120,9 @@ export class App2AppRouter {
       return { ok: false, executionPath: path, error: `${decision.reasonCode}: ${decision.reason}` };
     }
     if (capability?.requiresOwnerApproval && !decision.consumedNonce) {
-      if (!req.approvalToken) {
-        return { ok: false, executionPath: path, error: "APPROVAL_REQUIRED: capability requires owner approval" };
-      }
+      return { ok: false, executionPath: path, error: "APPROVAL_REQUIRED: capability requires verified owner approval" };
     }
-    const approvalNonce = decision.consumedNonce ?? (capability?.requiresOwnerApproval ? req.approvalToken?.nonce : undefined);
+    const approvalNonce = decision.consumedNonce;
 
     const requestBody = { appId: req.appId, action: req.action, callerAgentId: req.callerAgentId, recipient: req.recipient, payload: req.payload };
 

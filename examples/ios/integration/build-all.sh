@@ -2,6 +2,7 @@
 # Builds both apps. Usage: build-all.sh [simulator-udid]
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
+export MW3_WALLET_NETWORK=anvil  # the integration server always runs on Anvil
 for app in AppA AppB; do
   [ -f "$IOS_DIR/$app/build.sh" ] || die "missing $IOS_DIR/$app/build.sh"
   echo "==> Building $app"

@@ -52,7 +52,7 @@ Connect a real LLM and run a four-to-six-week pilot with two small apps. The LLM
 
 Prerequisites:
 
-- Remove the legacy contract `settle` function, which allows the coordinator to pay without an owner signature.
+- Fund the current [Maroo testnet pool](../../docs/deployments/maroo-testnet.md), or deploy your own. The current pool has no unsigned `settle` function.
 - Move MCP to the v1 EIP-712 approval format.
 - Add biometric authentication to the wallet.
 

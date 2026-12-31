@@ -52,7 +52,7 @@ Amounts and nonces are base-10 strings on the wire. Timestamps are Unix seconds.
 ## Behavior to know
 
 - `quoteHash` is the keccak256 of the quote's RFC 8785 canonical JSON, without the `quoteHash` member itself.
-- `verifyOwnerApproval` handles the `eip712` scheme only. The schema also allows `ed25519`, but those approvals are rejected here.
+- `verifyOwnerApproval` and the owner approval schema accept only `eip712`. Ed25519 remains available for partner receipt signatures with manifest-listed keys, not owner approvals.
 - Signatures are checked by key recovery, so smart contract wallets (ERC-1271) are not supported.
 - An expired mandate returns `MW3_APPROVAL_EXPIRED`. A direction or agent outside the mandate returns `MW3_OWNER_APPROVAL_REQUIRED`.
 - `SETTLED` is a terminal state, but it can still move to `REVERSAL_PENDING`.

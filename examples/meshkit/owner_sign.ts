@@ -26,7 +26,7 @@ const quote = JSON.parse(await text(process.stdin)) as ProtocolQuote;
 const MAROO_TESTNET_PARTNER = {
   partnerId: "maroo-testnet-partner",
   chainId: 4100101,
-  verifyingContract: "0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732",
+  verifyingContract: "0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF",
 } as const;
 const { partnerId, chainId, verifyingContract } = process.argv.includes("--maroo")
   ? MAROO_TESTNET_PARTNER

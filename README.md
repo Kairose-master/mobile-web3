@@ -12,9 +12,32 @@ This is an independent prototype with fictional partner apps and no real funds. 
 
 **[▶ Watch with narration (51s)](https://github.com/Kairose-master/mobile-web3/blob/main/docs/assets/demo-ios-en.mp4)**
 
-<sub>Two native apps on the iOS Simulator. The owner rejects the first request, then approves the second with an EIP-712 signature created in MW3 Wallet. It settles on local Anvil, and reusing the approval is refused with `NonceAlreadyUsed`. The agent is scripted, not an LLM; the key is for demo use, and no real funds are involved. [Run the iOS demo](./examples/ios/) with one command: `pnpm demo:ios`.</sub>
+<sub>Two native apps on the iOS Simulator. The owner rejects the first request, then approves the second with an EIP-712 signature created in MW3 Wallet. It settles on local Anvil, and reusing the approval is refused with `NonceAlreadyUsed`. The agent is scripted, not an LLM; the key is for demo use, and no real funds are involved. [Run the iOS demo](./examples/ios/) with one command: `pnpm demo:ios`. That command always uses local Anvil; [the LLM agent version can settle on Maroo testnet](./examples/ios/README.md#run-on-maroo-testnet).</sub>
 
 https://github.com/user-attachments/assets/67c790c2-739d-42e3-81fa-7a9a14cc2c5c
+
+## How it works in 30 seconds
+
+```mermaid
+flowchart TD
+  request["Agent requests a conversion"] --> quote["Partner returns an exact quote"]
+  quote --> owner("Owner reviews the quote")
+  owner -->|"Signs with EIP-712"| checks("Partner and contract checks")
+  owner -->|"Rejects"| rejected["Rejected: nothing signed or paid"]
+  checks -->|"All pass"| settled["Settled: pool pays the signed recipient"]
+  checks -->|"Changed, reused or expired"| refused["Refused: nothing paid"]
+```
+
+### What the agent can never do
+
+For outbound conversions (points to OKRW) settled by the current [`OkrwConversionPool`](./contracts/src/OkrwConversionPool.sol):
+
+- **Settle without an owner's EIP-712 signature.** The pool has no unsigned outbound payment function.
+- **Change an approval the owner already signed.** The signature covers the amounts, recipient and expiry, so any change makes it invalid.
+- **Reuse an approval.** Each owner nonce and each conversion ID settles at most once.
+- **Get the owner's private key through the protocol.** The agent only ever receives the finished signature. Keep the key where the agent's shell and file access cannot reach it.
+
+The contract has no registry of owners: it checks that the owner named in an approval signed it, and trusts the coordinator to submit only the right owner's approval for a valid quote. The agent must therefore not hold the coordinator key. See the [security model](./docs/spec/v1/SECURITY.md#compromised-relayer-or-coordinator).
 
 ## 60-second quickstart
 
@@ -34,7 +57,7 @@ The iOS demo shown above has a separate setup that requires an Apple silicon Mac
 ## Why
 
 - **A request is not permission.** A prompt-injected or faulty agent can ask for a conversion, but it cannot sign the owner's approval.
-- **Each approval covers one exact quote.** The app, amounts, rate, recipient and expiry are signed together with Ed25519. Changed, reused or expired approvals are refused, and spending limits still apply.
+- **Each approval covers one exact quote.** The owner signs a v1 EIP-712 `OwnerApproval` that binds the app, amounts, rate, recipient and expiry. Changed, reused or expired approvals are refused, and spending limits still apply.
 - **Users get a way out and a way in.** Points can become OKRW, a KRW stablecoin, and OKRW can become points.
 - **Issuers get inflow as well as redemptions.** Inbound conversions bring OKRW into the issuer's pool. Bonus points can only be spent in the app, so they cannot be cashed out.
 
@@ -59,15 +82,16 @@ pnpm conformance -- --self-test
 
 **Current maturity: prototype, not production-ready**
 
-- **Settlement has run on local chains and Maroo testnet only.** `OkrwConversionPool` is [deployed and verified on Maroo testnet](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), where the end-to-end and level 1 conformance runs passed. See the [deployment record](./docs/deployments/maroo-testnet.md). Demos still use Anvil or the in-memory Maroo simulator by default.
-- **The existing packages predate v1.** They sign approvals with Ed25519, while v1 defines EIP-712 approvals. See the [package mapping](./docs/architecture.md#12-app2app-protocol-v1-mapping).
+- **Settlement has run on local chains and Maroo testnet only.** The current pool is [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF), deployed and source-verified on Maroo testnet. An owner-approved settlement and a refused replay ran there. The level 1 conformance run and the maintainer-confirmed settlement between two iOS apps ([transaction `0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), block 22394) are historical: they used the [old contract](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), which includes the unsigned `settle` and is retired. Neither has been repeated on the current pool. See the [deployment record](./docs/deployments/maroo-testnet.md).
+- **The two iOS demos use different networks by default.** `pnpm demo:ios` always uses local Anvil. `pnpm demo:llm-agent`, the server for the LLM agent iOS app, uses Maroo testnet unless you pass `--network anvil`. On Maroo it also needs MW3 Wallet built with `MW3_WALLET_NETWORK=maroo`, a coordinator key and enough tOKRW in the pool: see [Run on Maroo testnet](./examples/ios/README.md#run-on-maroo-testnet).
+- **One owner approval format.** The SDK, MCP server and A2A binding use the v1 EIP-712 `OwnerApproval` envelope and reject legacy Ed25519 owner approvals. Ed25519 is still used for partner receipt signatures and A2A/MeshKit transport, not owner approval. See the [package mapping](./docs/architecture.md#12-app2app-protocol-v1-mapping).
 - **x402 v2 is a demo.** The native payment flow is separate from owner approval and does not implement the full x402 specification.
 - **ERC-8004 is optional.** [ERC-8004](https://eips.ethereum.org/EIPS/eip-8004) is a draft Ethereum standard, and the protocol does not depend on it.
 - **No external audit.** Neither the protocol nor the contracts have been externally audited. Do not use them on mainnet or with real funds. Passing the conformance suite is not a security audit.
 
 ## Owner-approved MCP server
 
-`mobile-web3-mcp` lets an MCP host check balances, get quotes and request conversions. You give it only the owner's **public** key. The owner signs each quote outside the server with `mobile-web3-owner-signer`:
+`mobile-web3-mcp` lets an MCP host check balances, get quotes and request conversions. Give it the owner's **EVM address**, not a signing key. The owner signs each quote outside the server with `mobile-web3-owner-signer`:
 
 1. The agent requests a quote.
 2. The owner reads the quote summary and signs it with the private key.
@@ -144,8 +168,8 @@ Read the architecture guide in [English](./docs/architecture.md) or [Korean](./d
 | Environment | What runs |
 | :--- | :--- |
 | **Local simulation** | Partner apps, balances, the bundled MCP server and the command-line demo. All in memory |
-| **Local Anvil** | On-chain pool settlement, escrow, the x402 end-to-end flow and the [iOS demo](./examples/ios/). Uses Anvil's public dev keys, plus a demo owner key generated in the iOS wallet |
-| **Maroo testnet** | [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), deployed and source-verified on 2026-12-30. The end-to-end run and level 1 conformance run settled there; see the [deployment record](./docs/deployments/maroo-testnet.md). **Read-only** checks of a native balance and the ERC-8004 registries ran before that day's reset |
+| **Local Anvil** | On-chain pool settlement, escrow, the x402 end-to-end flow and the scripted [iOS demo](./examples/ios/) (`pnpm demo:ios`). Uses Anvil's public dev keys, plus a demo owner key generated in the iOS wallet |
+| **Maroo testnet** | [`OkrwConversionPool`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF), deployed and source-verified on 2026-12-30, with one owner-approved settlement and one refused replay. The level 1 conformance run and the settlement between two iOS apps used the old, retired contract; see the [deployment record](./docs/deployments/maroo-testnet.md). **Read-only** checks of a native balance and the ERC-8004 registries ran before that day's reset |
 | **Phone control** | Mock driver in the demo, injected clients in driver tests. **Untested on real devices** |
 
 ### Honest limitations

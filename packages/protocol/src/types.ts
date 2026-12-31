@@ -1,8 +1,8 @@
 import type { Address, Hex } from "viem";
+import type { Eip712Domain, OwnerApprovalEnvelope } from "@mobile-web3/shared";
+export type { Eip712Domain, OwnerApprovalEnvelope, OwnerApprovalMessage } from "@mobile-web3/shared";
 import type {
   ConversionState,
-  EIP712_DOMAIN_NAME,
-  EIP712_DOMAIN_VERSION,
   Mw3ErrorCode,
   PROTOCOL_VERSION,
 } from "./constants.js";
@@ -70,30 +70,6 @@ export interface ProtocolQuote {
   expiresAt: number;
 }
 
-export interface Eip712Domain {
-  name: typeof EIP712_DOMAIN_NAME;
-  version: typeof EIP712_DOMAIN_VERSION;
-  chainId: number;
-  verifyingContract: Address;
-  /** keccak256(utf8(partnerId)) */
-  salt: Hex;
-}
-
-export interface OwnerApprovalMessage {
-  conversionId: Hex;
-  quoteHash: Hex;
-  partnerIdHash: Hex;
-  owner: Address;
-  agent: Address;
-  agentIdHash: Hex;
-  direction: DirectionCode;
-  amountIn: string;
-  amountOut: string;
-  recipient: Address;
-  nonce: string;
-  deadline: number;
-}
-
 export interface DelegationMandateMessage {
   mandateId: Hex;
   partnerIdHash: Hex;
@@ -113,14 +89,6 @@ export interface RevocationMessage {
   owner: Address;
   nonce: string;
   revokedAt: number;
-}
-
-export interface OwnerApprovalEnvelope {
-  protocolVersion: ProtocolVersion;
-  scheme: "eip712" | "ed25519";
-  domain: Eip712Domain;
-  message: OwnerApprovalMessage;
-  signature: Hex;
 }
 
 export interface DelegationMandateEnvelope {

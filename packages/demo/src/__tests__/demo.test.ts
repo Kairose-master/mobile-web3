@@ -62,7 +62,7 @@ describe("demo runtime E2E", () => {
     const p = await rt.quoteInbound("app.starlight.quest", 100n * OKRW);
     const noToken = await rt.convertInbound(p.quote.quoteId, undefined);
     expect(noToken.ok).toBe(false);
-    const token = rt.approve(p.quote.quoteId);
+    const token = await rt.approve(p.quote.quoteId);
     expect((await rt.convertInbound(p.quote.quoteId, token)).ok).toBe(true);
     const p2 = await rt.quoteInbound("app.starlight.quest", 100n * OKRW);
     const reused = await rt.convertInbound(p2.quote.quoteId, token);

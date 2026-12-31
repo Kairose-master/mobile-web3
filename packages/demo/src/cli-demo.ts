@@ -71,7 +71,7 @@ export async function runCliDemo(print: (s: string) => void = console.log, opts:
       t("Agent tries to convert without approval", "에이전트가 승인 없이 전환 시도"));
 
     const pending = rt.getPending(quoteId)!;
-    const forged = new ApprovalAuthority().issueOneTimeApproval({ actionType: "payment", recipient: pending.recipient, payload: pending.consent, scope: "forged", ttlSeconds: 60 });
+    const forged = await new ApprovalAuthority().issueOneTimeApproval({ actionType: "payment", action: "value.convert", callerAgentId: rt.personalAgentId, recipient: pending.recipient, payload: pending.consent, ttlSeconds: 60 });
     const selfSigned = await agent.postEnvelope(convertEnvelope(forged));
     blocked("agent-forged-approval", selfSigned.ok ? undefined : selfSigned.error.code, "approval-untrusted-issuer",
       t("Agent signs an approval with its own key", "에이전트가 자기 키로 승인을 위조"));
@@ -84,7 +84,7 @@ export async function runCliDemo(print: (s: string) => void = console.log, opts:
     done("blocked-moves-nothing", untouched, t("No points or OKRW moved", "포인트와 OKRW 모두 이동 없음"));
 
     print("");
-    const approval = rt.approveForAgent(quoteId);
+    const approval = await rt.approveForAgent(quoteId);
     say(t("Owner", "소유자"), t("signs a one-time approval for this exact quote", "이 견적에만 유효한 1회용 승인에 서명"));
     say("", t("(app, amount, rate, recipient and expiry are all bound)", "(앱, 금액, 환율, 수신자, 만료 시각에 모두 바인딩)"));
     const approvedEnvelope = convertEnvelope(approval);
@@ -103,7 +103,7 @@ export async function runCliDemo(print: (s: string) => void = console.log, opts:
     const inUnapproved = await rt.convertInbound(iq.quoteId, undefined, { callerAgentId: rt.personalAgentId });
     blocked("inbound-without-approval", inUnapproved.ok ? undefined : code(inUnapproved.error), "REQUIRE_OWNER_APPROVAL",
       t("Same rule in this direction: no approval, no conversion", "반대 방향도 동일: 승인이 없으면 전환 불가"));
-    const inApproval = rt.approve(iq.quoteId);
+    const inApproval = await rt.approve(iq.quoteId, 120, rt.personalAgentId);
     say(t("Owner", "소유자"), t("approves this quote", "이 견적을 승인"));
     const inConverted = await rt.convertInbound(iq.quoteId, inApproval, { callerAgentId: rt.personalAgentId });
     const [inPointsAfter, inWalletAfter, inPoolAfter] = [await points(), await wallet(), await appPool()];
@@ -117,7 +117,7 @@ export async function runCliDemo(print: (s: string) => void = console.log, opts:
       t(`New money comes in: the issuer's pool gained ${formatOkrw(inPoolAfter - inPool)}`, `신규 자금 유입: 발행사 풀 +${formatOkrw(inPoolAfter - inPool)}`));
     const everything = inPointsAfter.available + inPointsAfter.bonus;
     const drain = await rt.quoteOutbound(HANBYEOL_ID, everything);
-    const drained = await rt.convertOutbound(drain.quote.quoteId, rt.approve(drain.quote.quoteId));
+    const drained = await rt.convertOutbound(drain.quote.quoteId, await rt.approve(drain.quote.quoteId));
     blocked("bonus-not-convertible", drained.ok ? undefined : code(drained.error), "INSUFFICIENT_BALANCE",
       t("Bonus stays in the app: even the owner cannot cash it out", "보너스는 앱 안에 남음: 소유자도 현금화 불가"));
 
@@ -130,7 +130,7 @@ export async function runCliDemo(print: (s: string) => void = console.log, opts:
     const reused = await rt.convertOutbound(next.quote.quoteId, approval);
     blocked("approval-replay", reused.ok ? undefined : code(reused.error), "DENY_APPROVAL_REPLAYED", t("Reuse a spent approval on a new quote", "사용된 승인을 새 견적에 재사용"));
     const small = await rt.quoteOutbound(HANBYEOL_ID, 100n);
-    const swapped = await rt.convertOutbound(next.quote.quoteId, rt.approve(small.quote.quoteId));
+    const swapped = await rt.convertOutbound(next.quote.quoteId, await rt.approve(small.quote.quoteId));
     blocked("approval-swap", swapped.ok ? undefined : code(swapped.error), "DENY_APPROVAL_PAYLOAD_MISMATCH", t("Use a 100-point approval for 9,000 points", "100포인트 승인으로 9,000포인트 전환"));
     const over = await agent.quote(rt.conversionAgentId, { appId: HANBYEOL_ID, amount: "50000" });
     blocked("agent-limit", over.ok ? undefined : over.error.code, "spending-limit-exceeded", t("Request 50,000 points, above the agent's 10,000 OKRW limit", "에이전트 한도 10,000 OKRW를 넘는 50,000포인트 요청"));

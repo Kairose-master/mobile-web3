@@ -125,7 +125,7 @@ describe("MobileWeb3LlmAgent", () => {
         ownerOkrwFormatted: "0",
         owner: "0x1111111111111111111111111111111111111111",
         chainId: 4100101,
-        contract: "0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732",
+        contract: "0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF",
         networkLabel: "Maroo Testnet · chain 4100101",
         explorerBaseUrl: "https://explorer-testnet.maroo.io",
       };
@@ -148,7 +148,7 @@ describe("MobileWeb3LlmAgent", () => {
             name: "MobileWeb3App2App",
             version: "1",
             chainId: 4100101,
-            verifyingContract: "0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732",
+            verifyingContract: "0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF",
             salt: ("0x" + "00".repeat(32)) as `0x${string}`,
           },
           message: {

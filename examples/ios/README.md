@@ -4,7 +4,7 @@
 
 Two native SwiftUI apps show that an agent can request a conversion, but only the owner's wallet can approve it. The first request is rejected. The second is approved, signed in the wallet and settled on a local Anvil chain, and reusing its signature is refused with `NonceAlreadyUsed`.
 
-> **Local demo only.** It runs on the iOS Simulator with local Anvil, a demo key and no real funds. The "AI agent" is a scripted button, not an LLM.
+> **`pnpm demo:ios` is local only.** It runs on the iOS Simulator with local Anvil, a demo key and no real funds, and has no network option. The "AI agent" is a scripted button, not an LLM. To settle on Maroo testnet, use the LLM agent version: see [Run on Maroo testnet](#run-on-maroo-testnet).
 
 ## Run it
 
@@ -66,6 +66,59 @@ The path is relative to the directory you run the command from. An existing file
 ### What it cleans up
 
 On success, failure or Ctrl+C, the command stops the server, Anvil, the UI test and the recorder, and deletes its temporary build directory. It shuts down a simulator only if it booted it, and deletes one only if it created it. On a simulator that was already running, it closes the demo apps but leaves them installed. Dependencies and the usual `dist/` and `contracts/out/` build output stay in the repository, ignored by Git.
+
+## Run on Maroo testnet
+
+`pnpm demo:ios` and `server/run.ts` always start Anvil. The Maroo path is the [LLM agent demo](../llm-agent/README.md). Its server serves the same `/demo` API on port 8788, and its chat app replaces MW3 Partner.
+
+> **Build the wallet for Maroo.** MW3 Wallet signs for exactly one chain, fixed when it is built. The default is local Anvil, chain `31337`. Set `MW3_WALLET_NETWORK=maroo` when you run `AppB/build.sh` to get a wallet that signs only for Maroo testnet, chain `4100101`, and says so on screen. Each build refuses requests for any other chain, and a request cannot change the setting. No source edit is needed.
+
+You also need:
+
+- [Ollama](https://ollama.com) with `qwen2.5:3b`, or another OpenAI-compatible endpoint
+- `~/.mobile-web3/maroo-testnet.env` with mode `600`, containing `MAROO_COORDINATOR_ADDRESS` and `MAROO_COORDINATOR_PRIVATE_KEY`. The account must be the pool's coordinator and hold tOKRW for gas
+- Enough tOKRW in the pool. The default pool, [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF), held 0.8 tOKRW after its test run on 2026-12-30, so check its balance first
+
+The server picks the pool in this order: `MAROO_CONVERSION_POOL_ADDRESS`, from the shell or the env file; the local record from `pnpm maroo:deploy`; then the default pool above. An older setting can still select the [retired contract](../../docs/deployments/maroo-testnet.md#old-contract-retired), so the command below sets the address explicitly.
+
+Stop any other demo that uses port 8788, then run:
+
+```bash
+ollama pull qwen2.5:3b
+pnpm install && pnpm build
+MAROO_CONVERSION_POOL_ADDRESS=0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF \
+  pnpm demo:llm-agent --network maroo
+```
+
+Check that the server prints `contract=0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`.
+
+In a second terminal, choose an iOS 17 or later simulator and install both apps:
+
+```bash
+xcrun simctl list devices available
+xcrun simctl boot <SIMULATOR_UDID>            # skip if it is already booted
+open -a Simulator
+examples/llm-agent/ios/build.sh <SIMULATOR_UDID>
+MW3_WALLET_NETWORK=maroo examples/ios/AppB/build.sh <SIMULATOR_UDID>
+```
+
+The wallet build ends with `signs only for Maroo testnet, chain 4100101`, and the app's banner reads "DEMO KEY - Maroo testnet only".
+
+| `MW3_WALLET_NETWORK` | The wallet signs only for |
+| --- | --- |
+| Not set, or `anvil` | Local Anvil, chain `31337` |
+| `maroo` | Maroo testnet, chain `4100101` |
+
+Any other value stops the build. Both builds use the same app ID, so installing one replaces the other. To return to Anvil, run `AppB/build.sh` again without the variable. `pnpm demo:ios` and `integration/build-all.sh` always build the Anvil wallet.
+
+Open MW3 Wallet first so that it registers its address, then **MW3 AI Agent**. Ask for a small conversion, such as 10 points to 0.5 tOKRW, and approve it in the wallet. Every approval sends a real testnet transaction, and the pool's `maxPerTx` and available balance apply.
+
+| Command | Default network | Other network |
+| --- | --- | --- |
+| `pnpm demo:ios` | Local Anvil | None |
+| `pnpm demo:llm-agent` | Maroo testnet | `--network anvil` or `MW3_NETWORK=anvil` |
+
+**Historical result, old contract.** The maintainer confirmed a settlement between two iOS apps on Maroo testnet: [`0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), block 22394. It converted 40 points to 2 tOKRW on the [old contract](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), which includes the unsigned `settle` and is retired. No iOS run is recorded on the current pool. See the [deployment record](../../docs/deployments/maroo-testnet.md#ios-app-to-app-settlement-old-contract).
 
 ## Troubleshooting
 
@@ -170,5 +223,5 @@ The wallet generates its own demo key on first launch and keeps it in its Keycha
 Other tests:
 
 - `AppA/test.sh` tests the partner app's logic on macOS, without a simulator.
-- `AppB/test/run.sh <UDID>` compares wallet signatures with viem and the protocol package. It needs a booted simulator and an existing `AppB` build.
+- `AppB/test/run.sh <UDID>` compares wallet signatures with viem and the protocol package, and checks that requests for other chains are refused. It needs a booted simulator and an existing `AppB` build. `AppB/test/run.sh --macos` runs the same checks without either. Both need `pnpm build` first, and `MW3_WALLET_NETWORK=maroo` tests the Maroo setting.
 - `pnpm exec tsx examples/ios/server/test.ts` tests a running server. It replaces the registered owner and spends 20,000 points, so restart the server before using the apps again.
