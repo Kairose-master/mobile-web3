@@ -74,6 +74,21 @@ The tOKRW goes to a public Anvil address, so anyone can take it.
 - **Caller keys are pinned at startup.** This example has no signed app registry, so the operator passes each agent's public key to the adapter.
 - **The wallet pins the partner.** `owner_sign.ts` takes the chain ID and contract from its own configuration, not from the agent. `--maroo` selects the wallet's pinned Maroo entry. The wallet refuses quotes from any other partner and recomputes the quote hash before signing.
 
+### Two replay defenses
+
+Each layer has its own nonce and stops a different replay:
+
+| | MeshKit envelope nonce | EIP-712 `OwnerApproval` nonce |
+| :--- | :--- | :--- |
+| Stops | The same signed MeshKit request sent again | The same owner approval used again, even in a new MeshKit request |
+| Enforced by | `partner_mesh_server.py`, with SQLite, **before** it calls the partner | The partner server, and on-chain `OkrwConversionPool.usedOwnerNonces` |
+| Error | `replay_detected` | `MW3_NONCE_REPLAY` from the partner; `NonceAlreadyUsed` from the contract |
+| Exercised by | `EnvelopeReplayTest` in [`test_meshkit_adapter.py`](./test_meshkit_adapter.py) | Step e above, and **Try replay** in the [iOS demo](../ios/) |
+
+`EnvelopeReplayTest` captures the exact HTTP bytes of a signed quote and a signed conversion, then sends them again, both to the same adapter and after a restart with the same database. Each replay is rejected and the partner receives no request. The rejection is a JSON-RPC error (`-32602`) with HTTP status 200.
+
+**Try replay** does not test the envelope nonce. It reuses the owner's approval, and any MeshKit request that carries it is newly signed with a fresh nonce.
+
 ## Capabilities
 
 All payload and result values are strings.

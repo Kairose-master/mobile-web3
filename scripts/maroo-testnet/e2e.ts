@@ -43,7 +43,7 @@ async function main(): Promise<void> {
   const owner = signerOf(env, "owner");
   const coordinator = signerOf(env, "coordinator").account;
   check(owner.account.address !== coordinator.address, "The owner and the coordinator must be different accounts");
-  const pool = await openPool(chain, poolAddress(env), coordinator);
+  const pool = await openPool(chain, poolAddress(env), coordinator, () => signerOf(env, "deployer").account);
   const partner = await startTestnetPartner(pool, { [USER_ID]: owner.account.address });
   const { partnerId } = partner.manifest;
   const domain = buildApp2AppDomain({ chainId: MAROO_TESTNET.chainId, verifyingContract: pool.address, partnerId });

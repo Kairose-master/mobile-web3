@@ -77,7 +77,7 @@ You also need:
 
 - [Ollama](https://ollama.com) with `qwen2.5:3b`, or another OpenAI-compatible endpoint
 - `~/.mobile-web3/maroo-testnet.env` with mode `600`, containing `MAROO_COORDINATOR_ADDRESS` and `MAROO_COORDINATOR_PRIVATE_KEY`. The account must be the pool's coordinator and hold tOKRW for gas
-- Enough tOKRW in the pool. The default pool, [`0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF), held 0.8 tOKRW after its test run on 2026-12-30, so check its balance first
+- Enough tOKRW in the pool. The default pool, [`0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd`](https://explorer-testnet.maroo.io/address/0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd), held 99.8 tOKRW after end-to-end testing on 2026-12-31 KST. Check its balance before running the demo
 
 The server picks the pool in this order: `MAROO_CONVERSION_POOL_ADDRESS`, from the shell or the env file; the local record from `pnpm maroo:deploy`; then the default pool above. An older setting can still select the [retired contract](../../docs/deployments/maroo-testnet.md#old-contract-retired), so the command below sets the address explicitly.
 
@@ -86,11 +86,11 @@ Stop any other demo that uses port 8788, then run:
 ```bash
 ollama pull qwen2.5:3b
 pnpm install && pnpm build
-MAROO_CONVERSION_POOL_ADDRESS=0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF \
+MAROO_CONVERSION_POOL_ADDRESS=0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd \
   pnpm demo:llm-agent --network maroo
 ```
 
-Check that the server prints `contract=0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF`.
+Check that the server prints `contract=0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd`.
 
 In a second terminal, choose an iOS 17 or later simulator and install both apps:
 

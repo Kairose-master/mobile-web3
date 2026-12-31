@@ -57,7 +57,7 @@ export async function startAgentServer(options: {
   llm: LlmConfig;
   port: number;
 }): Promise<AgentServerHandle> {
-  const glue = await createGlue(options.chain);
+  const glue = await createGlue(options.chain, { trustedOwner: options.chain.trustedOwner });
   const gluePort = await new Promise<number>((resolve, reject) => {
     glue.server.once("error", reject);
     glue.server.listen(0, "127.0.0.1", () => {

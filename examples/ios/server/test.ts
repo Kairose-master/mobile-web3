@@ -72,7 +72,11 @@ try {
 
   await step("register the owner address", async () => {
     await refused("/demo/register", { owner: "0x1234" }, 400, "InvalidOwner");
-    assert.deepEqual(await ok("/demo/register", { owner }), { owner });
+    const client = RPC_URL ? createPublicClient({ transport: http(RPC_URL), cacheTime: 0 }) : undefined;
+    const blockBefore = await client?.getBlockNumber();
+    const registrations = await Promise.all([ok("/demo/register", { owner }), ok("/demo/register", { owner })]);
+    assert.deepEqual(registrations, [{ owner }, { owner }]);
+    if (client && blockBefore !== undefined) assert.equal(await client.getBlockNumber(), blockBefore + 1n);
     const state = await ok("/demo/state");
     assert.deepEqual(shown(state), unchanged);
     assert.deepEqual([state.owner, state.chainId], [owner, 31337]);
@@ -98,7 +102,7 @@ try {
   await step("invalid signatures and altered approvals are refused", async () => {
     const wrongKey = await stranger.sign({ hash: hashOwnerApproval(quote.approval.domain, quote.approval.message) });
     await refused("/demo/submit", { ...signed, signature: wrongKey }, 401, "InvalidSignature");
-    await refused("/demo/submit", { ...signed, signature: "0x1234" }, 400, "InvalidSchema");
+    await refused("/demo/submit", { ...signed, signature: "0x123" }, 400, "InvalidSchema");
     const altered = await sign({ ...signed, message: { ...signed.message, recipient: stranger.address } });
     await refused("/demo/submit", altered, 400, "ApprovalMismatch");
     assert.deepEqual(shown(await ok("/demo/state")), unchanged);

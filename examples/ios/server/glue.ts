@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { isDeepStrictEqual } from "node:util";
-import { formatEther, isAddress, zeroAddress, type Address, type Hex } from "viem";
+import { formatEther, isAddress, keccak256, toHex, zeroAddress, type Address, type Hex } from "viem";
 import { createInMemoryAccounts, DEMO_USER_ID } from "../../../packages/conformance/dist/index.js";
 import {
   agentIdHash,
@@ -29,6 +29,7 @@ const INITIAL_POINTS = 200_000n;
 const QUOTE_TTL_SECONDS = 600;
 const MAX_BODY_BYTES = 64 * 1024;
 const AGENT_ID = "scripted-demo-agent";
+const DEMO_ACCOUNT_ID_HASH = keccak256(toHex(DEMO_USER_ID));
 /** TEST-ONLY: the address of Anvil account #2. It only labels the agent and signs nothing. */
 const AGENT_ADDRESS: Address = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
 
@@ -94,7 +95,7 @@ export interface Glue {
   close(): void;
 }
 
-export async function createGlue(chain: Chain, { meshkit = false } = {}): Promise<Glue> {
+export async function createGlue(chain: Chain, { meshkit = false, trustedOwner }: { meshkit?: boolean; trustedOwner?: Address } = {}): Promise<Glue> {
   let owner: Address | null = null;
   const requests = new Map<string, DemoRequest>();
   const meshQuotes = new Map<string, ProtocolQuote>();
@@ -194,11 +195,16 @@ export async function createGlue(chain: Chain, { meshkit = false } = {}): Promis
     return { points: balance.toString(), ...formatted, owner, chainId: chain.chainId, contract: chain.contract };
   }
 
-  function register(body: Record<string, unknown>) {
+  async function register(body: Record<string, unknown>) {
     const address = body.owner;
     if (typeof address !== "string" || !isAddress(address, { strict: false }) || sameHex(address, zeroAddress)) {
       throw new DemoError(400, "InvalidOwner", "owner must be a non-zero 20-byte hex address");
     }
+    // Only the isolated Anvil demo accepts a wallet selected by the local caller.
+    if (trustedOwner && !sameHex(trustedOwner, address)) {
+      throw new DemoError(403, "OwnerNotAllowed", "owner does not match the configured demo wallet");
+    }
+    await chain.registerOwner(partnerIdHash, address, DEMO_ACCOUNT_ID_HASH);
     if (!owner || !sameHex(owner, address)) console.log(`[demo] owner registered ${address}`);
     owner = address;
     return { owner };
