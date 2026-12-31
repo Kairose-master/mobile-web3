@@ -27,7 +27,8 @@ const APPROVAL = z.object({
   protocolVersion: z.literal("1.0"), scheme: z.literal("eip712"),
   domain: z.strictObject({ name: z.literal("MobileWeb3App2App"), version: z.literal("1"), chainId: z.number().int().positive(), verifyingContract: ADDR, salt: z.string().regex(/^0x[0-9a-fA-F]{64}$/) }),
   message: z.strictObject({ conversionId: z.string().regex(/^0x[0-9a-fA-F]{64}$/), quoteHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/), partnerIdHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/), owner: ADDR, agent: ADDR, agentIdHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/), direction: z.union([z.literal(0), z.literal(1)]), amountIn: UINT, amountOut: UINT, recipient: ADDR, nonce: UINT, deadline: z.number().int().nonnegative() }),
-  signature: z.string().regex(/^0x[0-9a-fA-F]{130}$/),
+  // 65 bytes for an EOA; any length for an ERC-1271 or ERC-6492 contract wallet.
+  signature: z.string().max(4096).regex(/^0x([0-9a-fA-F]{2})+$/),
 }).strict();
 const AGENT = z.string().min(1).max(200);
 

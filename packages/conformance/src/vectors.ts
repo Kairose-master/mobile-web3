@@ -1,4 +1,5 @@
 import {
+  hashOwnerApproval,
   hashQuote,
   PROTOCOL_VERSION,
   signWebhook,
@@ -7,9 +8,10 @@ import {
   type Mw3ErrorCode,
   type OwnerApprovalEnvelope,
   type ProtocolQuote,
+  type TypedDataVerifier,
   type VerifyOptions,
 } from "@mobile-web3/protocol";
-import type { Hex } from "viem";
+import { hashTypedData, verifyTypedData, type Address, type Hex } from "viem";
 import { createInMemoryAccounts, DEMO_PARTNER, priceAtDemoRate, type PartnerServerOptions } from "./reference-server.js";
 import {
   buildConversionRequest,
@@ -39,6 +41,19 @@ export interface OwnerApprovalVector {
   options: VerifyOptions;
   envelope: OwnerApprovalEnvelope;
   expected: ExpectedVerification;
+}
+
+/** What the owner's wallet contract does when isValidSignature is called. */
+export type Erc1271WalletBehavior = "magic-value" | "wrong-magic-value" | "revert";
+
+/**
+ * Input and expected result of verifyOwnerApproval with a publicClient. Pass
+ * createErc1271VectorClient(vector) as options.publicClient, or deploy equivalent wallets.
+ */
+export interface Erc1271OwnerApprovalVector extends Omit<OwnerApprovalVector, "kind"> {
+  kind: "erc1271-owner-approval";
+  /** Omitted when the owner is an EOA. */
+  wallet?: Erc1271WalletBehavior;
 }
 
 export interface HttpStep {
@@ -77,7 +92,7 @@ export interface WebhookVector {
   expected: ExpectedVerification;
 }
 
-export type ConformanceVector = OwnerApprovalVector | HttpVector | WebhookVector;
+export type ConformanceVector = OwnerApprovalVector | Erc1271OwnerApprovalVector | HttpVector | WebhookVector;
 
 /** Fixed clock, quote IDs and balances, so that the quotes match the signed vectors. */
 export function vectorServerOptions(): PartnerServerOptions {
@@ -198,6 +213,83 @@ async function ownerApprovalVectors(): Promise<OwnerApprovalVector[]> {
       (await conversion(1, { deadline: VECTOR_NOW - 1 })).approval,
       "MW3_APPROVAL_EXPIRED",
     ),
+  ];
+}
+
+/** TEST-ONLY: stands in for a deployed ERC-1271 wallet. No key exists for this address. */
+export const TEST_ONLY_CONTRACT_WALLET: Address = "0x0000000000000000000000000000000000001271";
+const ERC1271_MAGIC_VALUE = "0x1626ba7e";
+
+/**
+ * Offline stand-in for a viem PublicClient. The contract wallet accepts only this vector's
+ * exact digest and signature; any other owner is checked as an EOA.
+ */
+export function createErc1271VectorClient({ envelope, wallet }: Erc1271OwnerApprovalVector): TypedDataVerifier {
+  const digest = hashOwnerApproval(envelope.domain, envelope.message);
+  const isValidSignature = (hash: Hex, signature: Hex): Hex => {
+    if (wallet === "revert") throw new Error("execution reverted");
+    const accepted = wallet === "magic-value" && hash === digest && signature === envelope.signature;
+    return accepted ? ERC1271_MAGIC_VALUE : "0xffffffff";
+  };
+  return {
+    async verifyTypedData({ address, signature, ...typedData }) {
+      if (address.toLowerCase() !== TEST_ONLY_CONTRACT_WALLET) {
+        return verifyTypedData({ address, signature, ...typedData });
+      }
+      return isValidSignature(hashTypedData(typedData), signature) === ERC1271_MAGIC_VALUE;
+    },
+  };
+}
+
+async function erc1271Vectors(): Promise<Erc1271OwnerApprovalVector[]> {
+  const { approval } = await conversion(1);
+  const walletApproval: OwnerApprovalEnvelope = {
+    ...approval,
+    message: { ...approval.message, owner: TEST_ONLY_CONTRACT_WALLET },
+    // Opaque to the protocol. Longer than 65 bytes, like a passkey or multisig signature.
+    signature: `0x${"a1".repeat(200)}`,
+  };
+  const base = { kind: "erc1271-owner-approval", options: { ...params, nowSec: VECTOR_NOW } } as const;
+  const rejected: ExpectedVerification = { valid: false, code: "MW3_INVALID_SIGNATURE" };
+  return [
+    {
+      ...base,
+      id: "valid-erc1271-approval",
+      description: "The contract wallet returns the ERC-1271 magic value for a 200-byte signature",
+      envelope: walletApproval,
+      wallet: "magic-value",
+      expected: { valid: true },
+    },
+    {
+      ...base,
+      id: "erc1271-wrong-magic-value",
+      description: "The contract wallet returns 0xffffffff",
+      envelope: walletApproval,
+      wallet: "wrong-magic-value",
+      expected: rejected,
+    },
+    {
+      ...base,
+      id: "erc1271-reverting-wallet",
+      description: "The contract wallet reverts",
+      envelope: walletApproval,
+      wallet: "revert",
+      expected: rejected,
+    },
+    {
+      ...base,
+      id: "erc1271-eoa-regression",
+      description: "An EOA approval still verifies through the ERC-1271-capable path",
+      envelope: approval,
+      expected: { valid: true },
+    },
+    {
+      ...base,
+      id: "erc1271-eoa-invalid-signature",
+      description: "An EOA approval forged by the agent is still refused",
+      envelope: await forgeWithAgentKey(approval),
+      expected: rejected,
+    },
   ];
 }
 
@@ -345,5 +437,5 @@ function webhookVectors(): WebhookVector[] {
 
 /** Every call returns identical vectors, signatures included. */
 export async function generateTestVectors(): Promise<ConformanceVector[]> {
-  return [...(await ownerApprovalVectors()), ...(await httpVectors()), ...webhookVectors()];
+  return [...(await ownerApprovalVectors()), ...(await erc1271Vectors()), ...(await httpVectors()), ...webhookVectors()];
 }

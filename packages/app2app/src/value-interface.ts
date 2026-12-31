@@ -1,3 +1,5 @@
+import type { OwnerApprovalEnvelope } from "@mobile-web3/protocol";
+
 export const OKRW_DECIMALS = 18;
 export const ONE_OKRW_WEI = 10n ** 18n;
 
@@ -128,6 +130,7 @@ export interface OkrwPoolSettler {
     recipient: `0x${string}`;
     amountOkrwMinor: bigint;
     idempotencyKey: string;
+    ownerApproval?: OwnerApprovalEnvelope;
   }): Promise<{ txHash: `0x${string}`; mode: "maroo-local-simulation" | "maroo-viem-rpc" }>;
   payIntoAppPool?(input: {
     appId: string;

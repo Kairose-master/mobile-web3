@@ -1,5 +1,5 @@
 import type { OneTimeApprovalToken, SignedReceipt } from "@mobile-web3/shared";
-import { hashQuote, type ProtocolQuote } from "@mobile-web3/protocol";
+import { hashQuote, type OwnerApprovalEnvelope, type ProtocolQuote } from "@mobile-web3/protocol";
 import type { ReceiptIssuer } from "./receipt.js";
 import type { PolicyEvaluator } from "./router.js";
 import { validateConversionTerms } from "./sample-apps.js";
@@ -26,6 +26,8 @@ export interface ConvertInput {
   callerAgentId: string;
   idempotencyKey: string;
   approvalToken?: OneTimeApprovalToken;
+  /** Signed pool approval, separate from the token evaluated by the coordinator's policy. */
+  ownerApproval?: OwnerApprovalEnvelope;
   now?: number;
 }
 
@@ -245,7 +247,10 @@ export class ConversionCoordinator {
 
     // 4. Settle.
     try {
-      const settled = await this.settler.settleFromConversionPool({ appId, quoteId, recipient, amountOkrwMinor: quote.amountOutOkrwMinor, idempotencyKey });
+      const settled = await this.settler.settleFromConversionPool({
+        appId, quoteId, recipient, amountOkrwMinor: quote.amountOutOkrwMinor, idempotencyKey,
+        ...(input.ownerApproval ? { ownerApproval: input.ownerApproval } : {}),
+      });
       return this.commitOutbound(app, quote, hold, idempotencyKey, settled, receipt, now);
     } catch (e) {
       const error = `SETTLEMENT_FAILED: ${msg(e)}`;

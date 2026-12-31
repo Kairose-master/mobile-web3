@@ -35,6 +35,13 @@ export const OKRW_CONVERSION_POOL_ABI = [
   { type: "function", name: "setCoordinator", stateMutability: "nonpayable", inputs: [{ name: "c", type: "address" }], outputs: [] },
   { type: "function", name: "setMaxPerTx", stateMutability: "nonpayable", inputs: [{ name: "cap", type: "uint256" }], outputs: [] },
   { type: "function", name: "setPaused", stateMutability: "nonpayable", inputs: [{ name: "p", type: "bool" }], outputs: [] },
+  { type: "function", name: "partnerRegistrars", stateMutability: "view", inputs: [{ type: "bytes32" }], outputs: [{ type: "address" }] },
+  { type: "function", name: "registeredOwnerAccount", stateMutability: "view", inputs: [{ type: "bytes32" }, { type: "address" }], outputs: [{ type: "bytes32" }] },
+  { type: "function", name: "isRegisteredOwner", stateMutability: "view", inputs: [{ name: "partnerIdHash", type: "bytes32" }, { name: "owner", type: "address" }], outputs: [{ type: "bool" }] },
+  { type: "function", name: "setPartnerRegistrar", stateMutability: "nonpayable", inputs: [{ name: "partnerIdHash", type: "bytes32" }, { name: "registrar", type: "address" }], outputs: [] },
+  { type: "function", name: "registerOwner", stateMutability: "nonpayable", inputs: [{ name: "partnerIdHash", type: "bytes32" }, { name: "owner", type: "address" }, { name: "accountIdHash", type: "bytes32" }], outputs: [] },
+  { type: "function", name: "registerOwners", stateMutability: "nonpayable", inputs: [{ name: "partnerIdHash", type: "bytes32" }, { name: "owners", type: "address[]" }, { name: "accountIdHashes", type: "bytes32[]" }], outputs: [] },
+  { type: "function", name: "revokeOwner", stateMutability: "nonpayable", inputs: [{ name: "partnerIdHash", type: "bytes32" }, { name: "owner", type: "address" }], outputs: [] },
   { type: "function", name: "getOutboundStatus", stateMutability: "view", inputs: [{ name: "conversionId", type: "bytes32" }], outputs: [{ name: "isSettled", type: "bool" }, { name: "recipient", type: "address" }, { name: "amount", type: "uint256" }] },
   { type: "function", name: "settleOutboundWithOwnerApproval", stateMutability: "nonpayable", inputs: [{ name: "approval", type: "tuple", components: OWNER_APPROVAL_COMPONENTS }, { name: "signature", type: "bytes" }], outputs: [] },
   { type: "function", name: "verifyOwnerApproval", stateMutability: "view", inputs: [{ name: "approval", type: "tuple", components: OWNER_APPROVAL_COMPONENTS }, { name: "signature", type: "bytes" }], outputs: [{ type: "bool" }] },
@@ -55,6 +62,9 @@ export const OKRW_CONVERSION_POOL_ABI = [
   { type: "event", name: "InboundRefunded", inputs: [{ name: "conversionId", type: "bytes32", indexed: true }, { name: "payer", type: "address", indexed: true }, { name: "amount", type: "uint256", indexed: false }] },
   { type: "event", name: "OwnerApprovalSettled", inputs: [{ name: "conversionId", type: "bytes32", indexed: true }, { name: "owner", type: "address", indexed: true }, { name: "partnerIdHash", type: "bytes32", indexed: true }, { name: "nonce", type: "uint256", indexed: false }, { name: "recipient", type: "address", indexed: false }, { name: "amountOut", type: "uint256", indexed: false }] },
   { type: "event", name: "OwnerNonceRevoked", inputs: [{ name: "owner", type: "address", indexed: true }, { name: "nonce", type: "uint256", indexed: true }] },
+  { type: "event", name: "PartnerRegistrarUpdated", inputs: [{ name: "partnerIdHash", type: "bytes32", indexed: true }, { name: "registrar", type: "address", indexed: true }] },
+  { type: "event", name: "OwnerRegistered", inputs: [{ name: "partnerIdHash", type: "bytes32", indexed: true }, { name: "owner", type: "address", indexed: true }, { name: "accountIdHash", type: "bytes32", indexed: true }] },
+  { type: "event", name: "OwnerRevoked", inputs: [{ name: "partnerIdHash", type: "bytes32", indexed: true }, { name: "owner", type: "address", indexed: true }] },
   { type: "error", name: "NotIssuer", inputs: [] },
   { type: "error", name: "NotCoordinator", inputs: [] },
   { type: "error", name: "Paused", inputs: [] },
@@ -73,6 +83,10 @@ export const OKRW_CONVERSION_POOL_ABI = [
   { type: "error", name: "InvalidSignatureLength", inputs: [] },
   { type: "error", name: "InvalidSignatureS", inputs: [] },
   { type: "error", name: "InvalidSignatureV", inputs: [] },
+  { type: "error", name: "NotIssuerOrRegistrar", inputs: [] },
+  { type: "error", name: "ZeroAccountId", inputs: [] },
+  { type: "error", name: "ArrayLengthMismatch", inputs: [] },
+  { type: "error", name: "OwnerNotRegistered", inputs: [{ name: "partnerIdHash", type: "bytes32" }, { name: "owner", type: "address" }] },
 ] as const;
 
 export const ESCROW_STATES = ["none", "escrowed", "released", "refunded"] as const;
@@ -125,8 +139,8 @@ export interface OwnerApprovalRequest {
 
 export interface PoolSettlerOptions {
   /**
-   * Returns the owner's signed approval for an outbound settlement. The pool pays only against one, so
-   * without this option, or if it returns undefined, a new payout fails with OWNER_APPROVAL_REQUIRED.
+   * Fallback lookup when the caller does not supply an owner approval. A new payout fails with
+   * OWNER_APPROVAL_REQUIRED if neither source supplies one.
    */
   getOwnerApproval?: (request: OwnerApprovalRequest) => Promise<SignedOwnerApproval | undefined> | SignedOwnerApproval | undefined;
   /**
@@ -163,6 +177,24 @@ export class OkrwConversionPoolClient {
 
   fund(amountWei: bigint) { return this.write("fund", [], amountWei); }
   withdraw(to: Addr, amountWei: bigint) { return this.write("withdraw", [to, amountWei]); }
+  setPartnerRegistrar(partnerIdHash: Hex, registrar: Addr): Promise<Hex> {
+    return this.write("setPartnerRegistrar", [partnerIdHash, registrar]);
+  }
+  registerOwner(partnerIdHash: Hex, owner: Addr, accountIdHash: Hex): Promise<Hex> {
+    return this.write("registerOwner", [partnerIdHash, owner, accountIdHash]);
+  }
+  registerOwners(partnerIdHash: Hex, owners: readonly Addr[], accountIdHashes: readonly Hex[]): Promise<Hex> {
+    return this.write("registerOwners", [partnerIdHash, owners, accountIdHashes]);
+  }
+  revokeOwner(partnerIdHash: Hex, owner: Addr): Promise<Hex> {
+    return this.write("revokeOwner", [partnerIdHash, owner]);
+  }
+  isRegisteredOwner(partnerIdHash: Hex, owner: Addr): Promise<boolean> {
+    return this.publicClient.readContract({ address: this.poolAddress, abi: OKRW_CONVERSION_POOL_ABI, functionName: "isRegisteredOwner", args: [partnerIdHash, owner] });
+  }
+  registeredOwnerAccount(partnerIdHash: Hex, owner: Addr): Promise<Hex> {
+    return this.publicClient.readContract({ address: this.poolAddress, abi: OKRW_CONVERSION_POOL_ABI, functionName: "registeredOwnerAccount", args: [partnerIdHash, owner] });
+  }
   /** The only outbound payment path. The wallet must be the pool's coordinator; the approval must be signed by its owner. */
   async settleOutboundWithOwnerApproval({ message: m, signature }: SignedOwnerApproval): Promise<Hex> {
     // viem rejects mixed-case addresses with a bad checksum. Lowercase encodes the same.
@@ -202,7 +234,7 @@ export class OkrwConversionPoolClient {
    * Pool adapter for app2app; wrap the raw status lookup for coordinator reconciliation.
    * The wallet must be the pool's coordinator for settle/release/refund. payIntoAppPool deposits into escrow
    * from the wallet account on behalf of `payer` (in production the payer would sign depositInbound directly).
-   * Outbound settlement needs `getOwnerApproval`; the coordinator's v1 approval uses a different conversion ID.
+   * The signed pool approval (provided directly or by `getOwnerApproval`) must use the idempotency-derived conversion ID.
    * Idempotent: re-checks on-chain state before writing so retries never double-pay.
    */
   toOkrwPoolSettler(opts: PoolSettlerOptions = {}) {
@@ -211,7 +243,7 @@ export class OkrwConversionPoolClient {
     const done = (txHash: Hex) => ({ txHash, mode });
     const NOOP = ("0x" + "0".repeat(64)) as Hex;
     return {
-      settleFromConversionPool: async (i: { appId: string; quoteId: string; recipient: Addr; amountOkrwMinor: bigint; idempotencyKey: string }) => {
+      settleFromConversionPool: async (i: { appId: string; quoteId: string; recipient: Addr; amountOkrwMinor: bigint; idempotencyKey: string; ownerApproval?: SignedOwnerApproval }) => {
         const id = conversionIdFromKey(i.idempotencyKey);
         const wei = i.amountOkrwMinor * scale;
         const st = await this.getOutboundStatus(id);
@@ -219,7 +251,7 @@ export class OkrwConversionPoolClient {
           if (st.recipient.toLowerCase() !== i.recipient.toLowerCase() || st.amount !== wei) throw new Error("IDEMPOTENCY_KEY_CONFLICT");
           return done(NOOP);
         }
-        const approval = await opts.getOwnerApproval?.({
+        const approval = i.ownerApproval ?? await opts.getOwnerApproval?.({
           appId: i.appId, quoteId: i.quoteId, idempotencyKey: i.idempotencyKey, conversionId: id, recipient: i.recipient, amountOutWei: wei,
         });
         if (!approval) throw new Error("OWNER_APPROVAL_REQUIRED");
@@ -229,7 +261,10 @@ export class OkrwConversionPoolClient {
         }
         return done(await this.settleOutboundWithOwnerApproval(approval));
       },
-      getOutboundSettlementStatus: async (idempotencyKey: string) => this.getOutboundStatus(conversionIdFromKey(idempotencyKey)),
+      getOutboundSettlementStatus: async (idempotencyKey: string) => {
+        const result = await this.getOutboundStatus(conversionIdFromKey(idempotencyKey));
+        return { ...result, status: result.isSettled ? "settled" as const : "not_found" as const };
+      },
       payIntoAppPool: async (i: { appId: string; quoteId: string; payer: Addr; appPoolAddress: Addr; amountOkrwMinor: bigint; idempotencyKey: string }) => {
         if (i.appPoolAddress.toLowerCase() !== this.poolAddress.toLowerCase()) throw new Error("APP_POOL_MISMATCH");
         const id = conversionIdFromKey(i.idempotencyKey);
@@ -255,7 +290,10 @@ export class OkrwConversionPoolClient {
         if (e.state !== "escrowed") throw new Error(`ESCROW_BAD_STATE: ${e.state}`);
         return done(await this.refundInbound(id));
       },
-      getInboundEscrowStatus: async (idempotencyKey: string) => this.getInboundEscrow(conversionIdFromKey(idempotencyKey)),
+      getInboundEscrowStatus: async (idempotencyKey: string) => {
+        const result = await this.getInboundEscrow(conversionIdFromKey(idempotencyKey));
+        return { ...result, status: result.state };
+      },
     };
   }
 }

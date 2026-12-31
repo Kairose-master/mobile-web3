@@ -83,7 +83,8 @@ describe("schemas", () => {
   it.each(Object.entries(p.PROTOCOL_SCHEMAS))("embedded %s schema matches docs/spec", (name, schema) => {
     const file = new URL(`../../../../docs/spec/v1/schemas/${name}.schema.json`, import.meta.url);
     if (!existsSync(file)) return; // Outside the monorepo there is no spec to compare with.
-    expect(schema).toEqual(JSON.parse(readFileSync(file, "utf8")));
+    const spec = JSON.parse(readFileSync(file, "utf8"));
+    expect(schema).toEqual(spec);
   });
 
   it("accepts a valid example of each object and rejects changes to it", async () => {
@@ -148,7 +149,7 @@ describe("schemas", () => {
       [p.validatePartnerManifest, manifest, { webhookPublicEndpoints: ["not a uri"] }],
       [p.validateQuote, quote, { rateDenominator: "0" }],
       [p.validateConversionRequest, request, { direction: "inbound" }],
-      [p.validateOwnerApproval, approval, { signature: "0x00" }],
+      [p.validateOwnerApproval, approval, { signature: "0x0" }],
       [p.validateDelegationMandate, await signMandate(), { message: { ...mandateMessage, allowedDirections: 4 } }],
       [p.validateRevocation, await signRevoke(), { message: { ...revocationMessage, targetKind: 3 } }],
       [p.validateReceipt, receipt, { state: "DONE" }],
@@ -302,12 +303,12 @@ describe("EIP-712", () => {
       });
     });
 
-    it("rejects s=0, and leaves a wrong length to the schema", async () => {
+    it("rejects s=0 and a wrong length", async () => {
       const approval = await signApproval();
       const { r, v } = parse(approval.signature);
       const verify = (signature: Hex) => p.verifyOwnerApproval({ ...approval, signature }, options);
       expect(await verify(join(r, 0n, v))).toMatchObject({ code: "MW3_INVALID_SIGNATURE" });
-      expect(await verify(approval.signature.slice(0, -2) as Hex)).toMatchObject({ code: "MW3_INVALID_SCHEMA" });
+      expect(await verify(approval.signature.slice(0, -2) as Hex)).toMatchObject({ code: "MW3_INVALID_SIGNATURE" });
     });
 
     it("applies the same rules to mandates and revocations", async () => {

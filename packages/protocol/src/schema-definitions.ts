@@ -582,7 +582,7 @@ export const ownerApprovalSchema: JsonSchemaObject = {
       }
     },
     signature: {
-      $ref: "#/$defs/signature65"
+      $ref: "#/$defs/signature"
     }
   },
   $defs: {
@@ -602,10 +602,11 @@ export const ownerApprovalSchema: JsonSchemaObject = {
       pattern: "^0x[0-9a-fA-F]{64}$",
       description: "32-byte value as 0x-prefixed hex."
     },
-    signature65: {
+    signature: {
       type: "string",
-      pattern: "^0x[0-9a-fA-F]{130}$",
-      description: "65-byte secp256k1 signature (r || s || v) as 0x-prefixed hex."
+      pattern: "^0x([0-9a-fA-F]{2})+$",
+      maxLength: 4096,
+      description: "Owner signature as 0x-prefixed hex. EOAs use 65-byte secp256k1 signatures (r || s || v); ERC-1271 and ERC-6492 contract wallets may use arbitrary-length byte signatures."
     },
     unixSeconds: {
       type: "integer",
@@ -736,7 +737,7 @@ export const delegationMandateSchema: JsonSchemaObject = {
       }
     },
     signature: {
-      $ref: "#/$defs/signature65"
+      $ref: "#/$defs/signature"
     }
   },
   $defs: {
@@ -756,10 +757,11 @@ export const delegationMandateSchema: JsonSchemaObject = {
       pattern: "^0x[0-9a-fA-F]{64}$",
       description: "32-byte value as 0x-prefixed hex."
     },
-    signature65: {
+    signature: {
       type: "string",
-      pattern: "^0x[0-9a-fA-F]{130}$",
-      description: "65-byte secp256k1 signature (r || s || v) as 0x-prefixed hex."
+      pattern: "^0x([0-9a-fA-F]{2})+$",
+      maxLength: 4096,
+      description: "Owner signature as 0x-prefixed hex. EOAs use 65-byte secp256k1 signatures (r || s || v); ERC-1271 and ERC-6492 contract wallets may use arbitrary-length byte signatures."
     },
     unixSeconds: {
       type: "integer",
@@ -865,7 +867,7 @@ export const revocationSchema: JsonSchemaObject = {
       }
     },
     signature: {
-      $ref: "#/$defs/signature65"
+      $ref: "#/$defs/signature"
     },
     reason: {
       type: "string",
@@ -890,10 +892,11 @@ export const revocationSchema: JsonSchemaObject = {
       pattern: "^0x[0-9a-fA-F]{64}$",
       description: "32-byte value as 0x-prefixed hex."
     },
-    signature65: {
+    signature: {
       type: "string",
-      pattern: "^0x[0-9a-fA-F]{130}$",
-      description: "65-byte secp256k1 signature (r || s || v) as 0x-prefixed hex."
+      pattern: "^0x([0-9a-fA-F]{2})+$",
+      maxLength: 4096,
+      description: "Owner signature as 0x-prefixed hex. EOAs use 65-byte secp256k1 signatures (r || s || v); ERC-1271 and ERC-6492 contract wallets may use arbitrary-length byte signatures."
     },
     unixSeconds: {
       type: "integer",
