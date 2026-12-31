@@ -42,6 +42,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@mobile-web3/shared": "workspace:*"
+    "@mobile-web3/shared": "workspace:*",
+    "@mobile-web3/protocol": "workspace:*"
   }
 }

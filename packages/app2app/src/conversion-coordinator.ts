@@ -1,10 +1,12 @@
 import type { OneTimeApprovalToken, SignedReceipt } from "@mobile-web3/shared";
+import { hashQuote, type ProtocolQuote } from "@mobile-web3/protocol";
 import type { ReceiptIssuer } from "./receipt.js";
 import type { PolicyEvaluator } from "./router.js";
 import { validateConversionTerms } from "./sample-apps.js";
 import type { ConversionQuote, InboundQuote, OkrwPoolSettler, PartnerValueApp, SettlementMode, ValueCredit, ValueHold } from "./value-interface.js";
 
 export interface ConsentPayload {
+  quote: ProtocolQuote;
   direction: "outbound";
   appId: string;
   quoteId: string;
@@ -32,6 +34,7 @@ export type ConvertResult =
   | { ok: false; error: string; compensated?: boolean; needsReconciliation?: boolean; hold?: ValueHold; receipt?: SignedReceipt };
 
 export interface InboundConsentPayload {
+  quote: ProtocolQuote;
   direction: "inbound";
   appId: string;
   quoteId: string;
@@ -112,7 +115,9 @@ export class ConversionCoordinator {
   }
 
   buildConsentPayload(quote: ConversionQuote, recipient: `0x${string}`): ConsentPayload {
+    const appPoolAddress = this.apps.get(quote.appId)!.terms.appPoolAddress;
     return {
+      quote: this.buildProtocolQuote(quote, "outbound", quote.amountIn, quote.amountOutOkrwMinor, appPoolAddress),
       direction: "outbound",
       appId: quote.appId,
       quoteId: quote.quoteId,
@@ -128,6 +133,7 @@ export class ConversionCoordinator {
 
   buildInboundConsentPayload(quote: InboundQuote, payer: `0x${string}`): InboundConsentPayload {
     return {
+      quote: this.buildProtocolQuote(quote, "inbound", quote.amountInOkrwMinor, quote.baseAmountOut, quote.appPoolAddress, quote.bonusAmountOut),
       direction: "inbound",
       appId: quote.appId,
       quoteId: quote.quoteId,
@@ -143,6 +149,17 @@ export class ConversionCoordinator {
       appPoolAddress: quote.appPoolAddress,
       payer,
     };
+  }
+
+  private buildProtocolQuote(q: ConversionQuote | InboundQuote, direction: ProtocolQuote["direction"], amountIn: bigint, amountOut: bigint, appPoolAddress: `0x${string}`, bonus?: bigint): ProtocolQuote {
+    const quote = {
+      protocolVersion: "1.0" as const, quoteId: q.quoteId, partnerId: q.appId, userId: q.userId,
+      direction, assetSymbol: q.assetSymbol, amountIn: amountIn.toString(), amountOut: amountOut.toString(),
+      rateNumerator: q.rateNumerator.toString(), rateDenominator: q.rateDenominator.toString(), appPoolAddress,
+      issuedAt: Math.floor(q.issuedAt / 1000), expiresAt: Math.floor(q.expiresAt / 1000),
+      ...(bonus === undefined ? {} : { bonusAmountOut: bonus.toString() }),
+    };
+    return { ...quote, quoteHash: hashQuote(quote) };
   }
 
   /**
@@ -180,7 +197,7 @@ export class ConversionCoordinator {
     if (!this.apps.has(appId)) return { ok: false, error: "APP_NOT_REGISTERED" };
     if (!idempotencyKey) return { ok: false, error: "IDEMPOTENCY_KEY_REQUIRED" };
     if (!RECIPIENT_RE.test(recipient)) return { ok: false, error: "INVALID_RECIPIENT" };
-    const fingerprint = JSON.stringify({ appId, quoteId, recipient: recipient.toLowerCase() });
+    const fingerprint = JSON.stringify({ appId, quoteId, recipient: recipient.toLowerCase(), callerAgentId: input.callerAgentId });
     return this.gate(idempotencyKey, fingerprint, `out:${appId}:${quoteId}`, this.inFlightOutbound, this.completedOutbound,
       (error) => ({ ok: false, error }), (r) => r.ok || !!(r as { hold?: unknown }).hold, () => this.doConvert(input, fingerprint));
   }
@@ -199,9 +216,9 @@ export class ConversionCoordinator {
     const payload = this.buildConsentPayload(quote, recipient);
     let nonce: string | undefined;
     try {
-      const d = await this.policy.evaluate({ actionType: "payment", recipient, payload, amountOkrwMinor: quote.amountOutOkrwMinor, approvalToken });
+      const d = await this.policy.evaluate({ actionType: "payment", action: ACTION, callerAgentId, recipient, payload, amountOkrwMinor: quote.amountOutOkrwMinor, approvalToken, now: input.now });
       if (d.decision !== "allow") return { ok: false, error: `POLICY_${d.decision.toUpperCase()}: ${d.reasonCode}: ${d.reason}` };
-      nonce = d.consumedNonce ?? approvalToken?.nonce;
+      nonce = d.consumedNonce;
     } catch (e) {
       return { ok: false, error: `POLICY_ERROR: ${msg(e)}` };
     }
@@ -297,7 +314,7 @@ export class ConversionCoordinator {
     if (!idempotencyKey) return fail("IDEMPOTENCY_KEY_REQUIRED");
     if (!RECIPIENT_RE.test(payer)) return fail("INVALID_PAYER");
     if (!this.settler.payIntoAppPool || !this.settler.refundFromAppPool) return fail("INBOUND_SETTLER_UNSUPPORTED");
-    const fingerprint = JSON.stringify({ appId, quoteId, payer: payer.toLowerCase() });
+    const fingerprint = JSON.stringify({ appId, quoteId, payer: payer.toLowerCase(), callerAgentId: input.callerAgentId });
     return this.gate(idempotencyKey, fingerprint, `in:${appId}:${quoteId}`, this.inFlightInbound, this.completedInbound,
       fail, (r) => r.ok || !!(r as { paymentTxHash?: unknown }).paymentTxHash, () => this.doConvertInbound(input, fingerprint));
   }
@@ -319,9 +336,9 @@ export class ConversionCoordinator {
     const payload = this.buildInboundConsentPayload(quote, payer);
     let nonce: string | undefined;
     try {
-      const d = await this.policy.evaluate({ actionType: "payment", recipient: quote.appPoolAddress, payload, amountOkrwMinor: quote.amountInOkrwMinor, approvalToken });
+      const d = await this.policy.evaluate({ actionType: "payment", action: INBOUND_ACTION, callerAgentId, recipient: quote.appPoolAddress, payload, amountOkrwMinor: quote.amountInOkrwMinor, approvalToken, now: input.now });
       if (d.decision !== "allow") return fail(`POLICY_${d.decision.toUpperCase()}: ${d.reasonCode}: ${d.reason}`);
-      nonce = d.consumedNonce ?? approvalToken?.nonce;
+      nonce = d.consumedNonce;
     } catch (e) {
       return fail(`POLICY_ERROR: ${msg(e)}`);
     }

@@ -49,7 +49,7 @@ Three rules matter most:
 
 ```ts
 const owner = new ApprovalAuthority();
-const policy = new PolicyEngine({ authority: owner });
+const policy = new PolicyEngine({ authority: new ApprovalVerifier({ ownerAddress: owner.ownerAddress, deployment: owner.deployment }) });
 const coordinator = new ConversionCoordinator({
   receiptIssuer: new ReceiptIssuer(),
   policyEvaluator: { evaluate: (request) => policy.evaluateActionPolicy(request) },
@@ -65,9 +65,9 @@ coordinator.registerApp(new BeanBrewPointsApp({ "user-demo": 5_000n }));
 const quote = await app.getQuote({ userId: "user-demo", amountIn: 2_000n });
 const consent = coordinator.buildConsentPayload(quote, wallet);
 
-// Owner: review the consent payload and sign it.
-const approvalToken = owner.issueOneTimeApproval({
-  actionType: "payment", recipient: wallet, payload: consent, scope: "app2app.convert", ttlSeconds: 60,
+// Owner: review the consent payload and sign its v1 EIP-712 approval.
+const approvalToken = await owner.issueOneTimeApproval({
+  actionType: "payment", action: "value.convert", callerAgentId: "agent.assistant", recipient: wallet, payload: consent, ttlSeconds: 60,
 });
 
 // Agent: submit the request with the owner's approval.

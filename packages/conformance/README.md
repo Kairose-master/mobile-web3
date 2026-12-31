@@ -92,6 +92,8 @@ The specification does not settle these yet. The reference server makes a choice
 | Which code covers an approval that does not match the request or quote? | `MW3_INVALID_SCHEMA` |
 | Which code covers an unexpected server error? | `MW3_SETTLEMENT_FAILED` |
 
+Those manifest keys verify partner receipts, not owner approvals. Owner approvals use v1 EIP-712; webhook authentication uses HMAC-SHA256.
+
 ## Development
 
 ```bash

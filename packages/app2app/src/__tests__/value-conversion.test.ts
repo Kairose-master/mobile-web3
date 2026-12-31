@@ -1,18 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { generateKeyPairSync } from "node:crypto";
-import { sha256Hex, type OneTimeApprovalToken } from "@mobile-web3/shared";
 import {
-  App2AppRouter, ConversionCoordinator, DefaultFailClosedEvaluator, ReceiptIssuer, createHanbyeolCardApp,
+  App2AppRouter, ConversionCoordinator, ReceiptIssuer, createHanbyeolCardApp,
   createStarlightQuestApp, verifyReceipt, type OkrwPoolSettler,
 } from "../index.js";
+import { ownerPolicy } from "./approval-fixture.js";
 
-const pem = generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "pem" }).toString();
 const RECIPIENT = ("0x" + "ab".repeat(20)) as `0x${string}`;
 const OTHER = ("0x" + "cd".repeat(20)) as `0x${string}`;
-
-function token(recipient: string, payload: unknown): OneTimeApprovalToken {
-  return { version: "1", tokenId: "t", nonce: "n-" + Math.random(), actionType: "payment", recipient, payloadHash: sha256Hex(payload), scope: "value.convert", issuedAt: Date.now(), expiresAt: Date.now() + 60_000, issuerPublicKeyPem: pem, signature: "sig" };
-}
 
 function setup(fail = false) {
   const calls: unknown[] = [];
@@ -24,23 +18,26 @@ function setup(fail = false) {
     },
   };
   const issuer = new ReceiptIssuer();
-  const coord = new ConversionCoordinator({ receiptIssuer: issuer, policyEvaluator: new DefaultFailClosedEvaluator(), settler });
+  const { policy, approveConversion } = ownerPolicy();
+  const coord = new ConversionCoordinator({ receiptIssuer: issuer, policyEvaluator: policy, settler });
   const gold = createStarlightQuestApp();
   const card = createHanbyeolCardApp();
   coord.registerApp(gold);
   coord.registerApp(card);
-  return { coord, issuer, gold, card, calls };
+  return { coord, issuer, gold, card, calls, approveConversion };
 }
 
 describe("value conversion", () => {
   it("Starlight Quest GOLD -> OKRW happy path with verifiable receipt", async () => {
-    const { coord, issuer, gold, calls } = setup();
+    const { coord, issuer, gold, calls, approveConversion } = setup();
     const q = await gold.getQuote({ userId: "user-demo", amountIn: 1_000n });
     expect(q.amountOutOkrwMinor).toBe(10n * 10n ** 18n);
-    const r = await coord.convert({ appId: q.appId, quoteId: q.quoteId, recipient: RECIPIENT, callerAgentId: "agent", idempotencyKey: "k1", approvalToken: token(RECIPIENT, coord.buildConsentPayload(q, RECIPIENT)) });
+    const approvalToken = await approveConversion(coord.buildConsentPayload(q, RECIPIENT), "agent");
+    const r = await coord.convert({ appId: q.appId, quoteId: q.quoteId, recipient: RECIPIENT, callerAgentId: "agent", idempotencyKey: "k1", approvalToken });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.hold.status).toBe("committed");
+    expect(r.receipt.approvalNonce).toBe(approvalToken.message.nonce);
     expect(verifyReceipt(r.receipt, issuer.publicKeyPem)).toBe(true);
     expect(verifyReceipt({ ...r.receipt, responseHash: "x" })).toBe(false);
     expect(await gold.getBalance("user-demo")).toMatchObject({ available: 49_000n, held: 0n });
@@ -48,10 +45,10 @@ describe("value conversion", () => {
   });
 
   it("Hanbyeol Card POINT -> OKRW happy path", async () => {
-    const { coord, card } = setup();
+    const { coord, card, approveConversion } = setup();
     const q = await card.getQuote({ userId: "user-demo", amountIn: 2_500n });
     expect(q.amountOutOkrwMinor).toBe(2_500n * 10n ** 18n);
-    const r = await coord.convert({ appId: q.appId, quoteId: q.quoteId, recipient: RECIPIENT, callerAgentId: "agent", idempotencyKey: "k2", approvalToken: token(RECIPIENT, coord.buildConsentPayload(q, RECIPIENT)) });
+    const r = await coord.convert({ appId: q.appId, quoteId: q.quoteId, recipient: RECIPIENT, callerAgentId: "agent", idempotencyKey: "k2", approvalToken: await approveConversion(coord.buildConsentPayload(q, RECIPIENT), "agent") });
     expect(r.ok).toBe(true);
     expect(await card.getBalance("user-demo")).toMatchObject({ available: 10_000n, held: 0n });
   });
@@ -77,29 +74,30 @@ describe("value conversion", () => {
   });
 
   it("rejects expired quote", async () => {
-    const { coord, gold } = setup();
-    const q = await gold.getQuote({ userId: "user-demo", amountIn: 10n, now: 1_000 });
-    const r = await coord.convert({ appId: q.appId, quoteId: q.quoteId, recipient: RECIPIENT, callerAgentId: "a", idempotencyKey: "e", approvalToken: token(RECIPIENT, coord.buildConsentPayload(q, RECIPIENT)), now: q.expiresAt + 1 });
+    const { coord, gold, approveConversion } = setup();
+    const now = 1_000;
+    const q = await gold.getQuote({ userId: "user-demo", amountIn: 10n, now });
+    const r = await coord.convert({ appId: q.appId, quoteId: q.quoteId, recipient: RECIPIENT, callerAgentId: "a", idempotencyKey: "e", approvalToken: await approveConversion(coord.buildConsentPayload(q, RECIPIENT), "a", now), now: q.expiresAt + 1 });
     expect(r).toMatchObject({ ok: false, error: "QUOTE_EXPIRED" });
     await expect(gold.hold({ quoteId: q.quoteId, idempotencyKey: "e2", now: q.expiresAt + 1 })).rejects.toThrow(/QUOTE_EXPIRED/);
   });
 
   it("fails closed on tampered recipient or missing approval", async () => {
-    const { coord, gold, calls } = setup();
+    const { coord, gold, calls, approveConversion } = setup();
     const q = await gold.getQuote({ userId: "user-demo", amountIn: 10n });
-    const tok = token(RECIPIENT, coord.buildConsentPayload(q, RECIPIENT));
+    const tok = await approveConversion(coord.buildConsentPayload(q, RECIPIENT), "a");
     const tampered = await coord.convert({ appId: q.appId, quoteId: q.quoteId, recipient: OTHER, callerAgentId: "a", idempotencyKey: "t", approvalToken: tok });
-    expect(tampered.ok).toBe(false);
+    expect(tampered).toMatchObject({ ok: false, error: expect.stringContaining("DENY_APPROVAL_RECIPIENT_MISMATCH") });
     const missing = await coord.convert({ appId: q.appId, quoteId: q.quoteId, recipient: RECIPIENT, callerAgentId: "a", idempotencyKey: "m" });
-    expect(missing.ok).toBe(false);
+    expect(missing).toMatchObject({ ok: false, error: expect.stringContaining("REQUIRE_OWNER_APPROVAL") });
     expect(calls).toHaveLength(0);
     expect(await gold.getBalance("user-demo")).toMatchObject({ available: 50_000n, held: 0n });
   });
 
   it("settlement failure auto-releases the hold", async () => {
-    const { coord, issuer, gold } = setup(true);
+    const { coord, issuer, gold, approveConversion } = setup(true);
     const q = await gold.getQuote({ userId: "user-demo", amountIn: 50_000n });
-    const r = await coord.convert({ appId: q.appId, quoteId: q.quoteId, recipient: RECIPIENT, callerAgentId: "a", idempotencyKey: "f", approvalToken: token(RECIPIENT, coord.buildConsentPayload(q, RECIPIENT)) });
+    const r = await coord.convert({ appId: q.appId, quoteId: q.quoteId, recipient: RECIPIENT, callerAgentId: "a", idempotencyKey: "f", approvalToken: await approveConversion(coord.buildConsentPayload(q, RECIPIENT), "a") });
     expect(r.ok).toBe(false);
     if (r.ok) return;
     expect(r.compensated).toBe(true);

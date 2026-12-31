@@ -4,7 +4,7 @@ type Addr = `0x${string}`;
 type Hex = `0x${string}`;
 
 /** Solidity struct OwnerApprovalData. Field order matches the EIP-712 OwnerApproval type. */
-const OWNER_APPROVAL_COMPONENTS = [
+export const OWNER_APPROVAL_COMPONENTS = [
   { name: "conversionId", type: "bytes32" },
   { name: "quoteHash", type: "bytes32" },
   { name: "partnerIdHash", type: "bytes32" },
@@ -35,7 +35,6 @@ export const OKRW_CONVERSION_POOL_ABI = [
   { type: "function", name: "setCoordinator", stateMutability: "nonpayable", inputs: [{ name: "c", type: "address" }], outputs: [] },
   { type: "function", name: "setMaxPerTx", stateMutability: "nonpayable", inputs: [{ name: "cap", type: "uint256" }], outputs: [] },
   { type: "function", name: "setPaused", stateMutability: "nonpayable", inputs: [{ name: "p", type: "bool" }], outputs: [] },
-  { type: "function", name: "settle", stateMutability: "nonpayable", inputs: [{ name: "conversionId", type: "bytes32" }, { name: "recipient", type: "address" }, { name: "amount", type: "uint256" }], outputs: [] },
   { type: "function", name: "getOutboundStatus", stateMutability: "view", inputs: [{ name: "conversionId", type: "bytes32" }], outputs: [{ name: "isSettled", type: "bool" }, { name: "recipient", type: "address" }, { name: "amount", type: "uint256" }] },
   { type: "function", name: "settleOutboundWithOwnerApproval", stateMutability: "nonpayable", inputs: [{ name: "approval", type: "tuple", components: OWNER_APPROVAL_COMPONENTS }, { name: "signature", type: "bytes" }], outputs: [] },
   { type: "function", name: "verifyOwnerApproval", stateMutability: "view", inputs: [{ name: "approval", type: "tuple", components: OWNER_APPROVAL_COMPONENTS }, { name: "signature", type: "bytes" }], outputs: [{ type: "bool" }] },
@@ -89,7 +88,47 @@ export function conversionIdFromKey(idempotencyKey: string): Hex {
   return keccak256(toHex(normalizeConversionKey(idempotencyKey)));
 }
 
+type Uint = bigint | number | string;
+
+/**
+ * An owner's EIP-712 approval as the pool contract takes it. Numbers can be bigints or decimal strings,
+ * so a protocol v1 `OwnerApprovalEnvelope` can be passed as is. The contract builds the signing domain itself.
+ */
+export interface SignedOwnerApproval {
+  message: {
+    conversionId: Hex;
+    quoteHash: Hex;
+    partnerIdHash: Hex;
+    owner: Addr;
+    agent: Addr;
+    agentIdHash: Hex;
+    direction: number;
+    amountIn: Uint;
+    amountOut: Uint;
+    recipient: Addr;
+    nonce: Uint;
+    deadline: Uint;
+  };
+  signature: Hex;
+}
+
+/** What the owner must have signed for one outbound settlement. */
+export interface OwnerApprovalRequest {
+  appId: string;
+  quoteId: string;
+  idempotencyKey: string;
+  /** `conversionIdFromKey(idempotencyKey)`; the approval must carry this id. */
+  conversionId: Hex;
+  recipient: Addr;
+  amountOutWei: bigint;
+}
+
 export interface PoolSettlerOptions {
+  /**
+   * Returns the owner's signed approval for an outbound settlement. The pool pays only against one, so
+   * without this option, or if it returns undefined, a new payout fails with OWNER_APPROVAL_REQUIRED.
+   */
+  getOwnerApproval?: (request: OwnerApprovalRequest) => Promise<SignedOwnerApproval | undefined> | SignedOwnerApproval | undefined;
   /**
    * Multiplier from caller "minor" units to wei. Default 1n (callers already pass 18-decimal wei).
    * If an upstream layer uses 6-decimal OKRW minor units, pass 10n ** 12n.
@@ -124,7 +163,22 @@ export class OkrwConversionPoolClient {
 
   fund(amountWei: bigint) { return this.write("fund", [], amountWei); }
   withdraw(to: Addr, amountWei: bigint) { return this.write("withdraw", [to, amountWei]); }
-  settle(conversionId: Hex, recipient: Addr, amountWei: bigint) { return this.write("settle", [conversionId, recipient, amountWei]); }
+  /** The only outbound payment path. The wallet must be the pool's coordinator; the approval must be signed by its owner. */
+  async settleOutboundWithOwnerApproval({ message: m, signature }: SignedOwnerApproval): Promise<Hex> {
+    // viem rejects mixed-case addresses with a bad checksum. Lowercase encodes the same.
+    const lower = (a: Addr) => a.toLowerCase() as Addr;
+    const approval = {
+      ...m,
+      owner: lower(m.owner),
+      agent: lower(m.agent),
+      recipient: lower(m.recipient),
+      amountIn: BigInt(m.amountIn),
+      amountOut: BigInt(m.amountOut),
+      nonce: BigInt(m.nonce),
+      deadline: BigInt(m.deadline),
+    };
+    return this.write("settleOutboundWithOwnerApproval", [approval, signature]);
+  }
   depositInbound(conversionId: Hex, payer: Addr, amountWei: bigint) { return this.write("depositInbound", [conversionId, payer], amountWei); }
   releaseInbound(conversionId: Hex) { return this.write("releaseInbound", [conversionId]); }
   refundInbound(conversionId: Hex) { return this.write("refundInbound", [conversionId]); }
@@ -145,9 +199,10 @@ export class OkrwConversionPoolClient {
   }
 
   /**
-   * Adapter compatible with app2app ConversionCoordinator's OkrwPoolSettler.
+   * Pool adapter for app2app; wrap the raw status lookup for coordinator reconciliation.
    * The wallet must be the pool's coordinator for settle/release/refund. payIntoAppPool deposits into escrow
    * from the wallet account on behalf of `payer` (in production the payer would sign depositInbound directly).
+   * Outbound settlement needs `getOwnerApproval`; the coordinator's v1 approval uses a different conversion ID.
    * Idempotent: re-checks on-chain state before writing so retries never double-pay.
    */
   toOkrwPoolSettler(opts: PoolSettlerOptions = {}) {
@@ -164,7 +219,15 @@ export class OkrwConversionPoolClient {
           if (st.recipient.toLowerCase() !== i.recipient.toLowerCase() || st.amount !== wei) throw new Error("IDEMPOTENCY_KEY_CONFLICT");
           return done(NOOP);
         }
-        return done(await this.settle(id, i.recipient, wei));
+        const approval = await opts.getOwnerApproval?.({
+          appId: i.appId, quoteId: i.quoteId, idempotencyKey: i.idempotencyKey, conversionId: id, recipient: i.recipient, amountOutWei: wei,
+        });
+        if (!approval) throw new Error("OWNER_APPROVAL_REQUIRED");
+        const m = approval.message;
+        if (m.conversionId.toLowerCase() !== id.toLowerCase() || m.recipient.toLowerCase() !== i.recipient.toLowerCase() || BigInt(m.amountOut) !== wei) {
+          throw new Error("OWNER_APPROVAL_MISMATCH");
+        }
+        return done(await this.settleOutboundWithOwnerApproval(approval));
       },
       getOutboundSettlementStatus: async (idempotencyKey: string) => this.getOutboundStatus(conversionIdFromKey(idempotencyKey)),
       payIntoAppPool: async (i: { appId: string; quoteId: string; payer: Addr; appPoolAddress: Addr; amountOkrwMinor: bigint; idempotencyKey: string }) => {

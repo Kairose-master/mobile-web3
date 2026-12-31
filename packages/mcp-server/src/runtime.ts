@@ -1,7 +1,6 @@
 import { ConversionCoordinator, ReceiptIssuer, createHanbyeolCardApp, createStarlightQuestApp, ONE_OKRW_WEI, type OkrwPoolSettler, type PartnerValueApp } from "@mobile-web3/app2app";
-import { ApprovalAuthority, PolicyEngine, type SpendingLimits } from "@mobile-web3/policy-ifc";
+import { ApprovalVerifier, PolicyEngine, SIMULATION_APPROVAL_DEPLOYMENT, type SpendingLimits } from "@mobile-web3/policy-ifc";
 import { randomBytes } from "node:crypto";
-import { OwnerApprovalVerifier } from "./owner-keys.js";
 
 type Addr = `0x${string}`;
 const hash = (): Addr => `0x${randomBytes(32).toString("hex")}`;
@@ -59,8 +58,8 @@ export interface LocalSimulationOptions {
   userWallet?: Addr;
   initialUserOkrw?: bigint;
   initialPoolOkrw?: bigint;
-  /** Owner's Ed25519 public key (SPKI PEM or base64). When omitted, an in-process owner key is generated (tests/demos only). */
-  ownerPublicKeyPem?: string;
+  /** Pinned owner EVM address. When omitted, conversions are disabled. */
+  ownerAddress?: Addr;
   /** Quote lifetime in seconds, 1..MAX_QUOTE_TTL_SEC. Defaults to DEFAULT_QUOTE_TTL_SEC. */
   quoteTtlSec?: number;
 }
@@ -70,12 +69,7 @@ export interface LocalSimulationRuntime {
   apps: PartnerValueApp[];
   settler: LocalOkrwSimulatorSettler;
   policy: PolicyEngine;
-  /**
-   * Authority used by the policy engine. With `ownerPublicKeyPem` it is verify-only and cannot issue approvals.
-   * Without it, it also holds a generated OWNER-SIDE private key so tests can act as the owner; never pass that
-   * authority to the MCP server.
-   */
-  ownerAuthority: ApprovalAuthority;
+  ownerAuthority?: ApprovalVerifier;
   userWallet: Addr;
 }
 
@@ -90,7 +84,7 @@ function setQuoteTtl(app: PartnerValueApp, ttlSec: number): void {
 export function createLocalSimulationRuntime(opts: LocalSimulationOptions = {}): LocalSimulationRuntime {
   const quoteTtlSec = opts.quoteTtlSec ?? DEFAULT_QUOTE_TTL_SEC;
   if (!Number.isInteger(quoteTtlSec) || quoteTtlSec < 1 || quoteTtlSec > MAX_QUOTE_TTL_SEC) throw new Error(`quoteTtlSec must be an integer from 1 to ${MAX_QUOTE_TTL_SEC}`);
-  const ownerAuthority = opts.ownerPublicKeyPem === undefined ? new ApprovalAuthority() : new OwnerApprovalVerifier(opts.ownerPublicKeyPem);
+  const ownerAuthority = opts.ownerAddress === undefined ? undefined : new ApprovalVerifier({ ownerAddress: opts.ownerAddress, deployment: SIMULATION_APPROVAL_DEPLOYMENT });
   const policy = new PolicyEngine({ authority: ownerAuthority, spendingLimits: opts.spendingLimits ?? { maxPerTxOkrwMinor: 100_000n * ONE_OKRW_WEI, maxPerPeriodOkrwMinor: 500_000n * ONE_OKRW_WEI } });
   const settler = new LocalOkrwSimulatorSettler();
   const userWallet = opts.userWallet ?? (`0x${"a1".repeat(20)}` as Addr);

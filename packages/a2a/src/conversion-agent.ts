@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { createPublicKey, randomUUID, verify } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import {
   AgentCard as AgentCardCodec,
@@ -24,7 +24,8 @@ import {
 } from "@a2a-js/sdk/server";
 import { LegacyJsonRpcTransportHandler } from "@a2a-js/sdk/compat/v0_3/server";
 import { ClientFactory, ClientFactoryOptions, JsonRpcTransportFactory, type Client } from "@a2a-js/sdk/client";
-import { canonicalJson, type OneTimeApprovalToken, type SignedA2AEnvelope } from "@mobile-web3/shared";
+import { agentIdHash, verifyOwnerApproval, type DomainParams, type OwnerApprovalEnvelope } from "@mobile-web3/protocol";
+import type { SignedA2AEnvelope } from "@mobile-web3/shared";
 import { buildConversionAgentCard, SKILL_CONVERT, SKILL_QUOTE, type ConversionSkillId } from "./agent-card.js";
 import {
   generateAgentKeyPair,
@@ -49,7 +50,7 @@ export interface ConversionInput {
   amount: string;
   /** OKRW requested/expected; when omitted it is derived from the quote rate. */
   okrwAmount?: string;
-  approvalToken?: OneTimeApprovalToken;
+  approvalToken?: OwnerApprovalEnvelope;
 }
 
 export interface SendTaskPayload {
@@ -83,14 +84,19 @@ export interface QuoteResult {
 
 export interface ConversionHandlers {
   quote?: (input: ConversionInput) => Promise<QuoteResult> | QuoteResult;
-  /** Additional approval verification (e.g. policy package consume()). Return false to reject. */
-  verifyApproval?: (token: OneTimeApprovalToken, input: ConversionInput) => Promise<boolean> | boolean;
+  /** Required for conversion. Bind the verified approval to the stored quote and intended conversion. */
+  verifyApproval?: (token: OwnerApprovalEnvelope, input: ConversionInput, senderAgentId: string) => Promise<boolean> | boolean;
   convert?: (input: ConversionInput, quote: QuoteResult) => Promise<unknown> | unknown;
 }
 
+type ApprovalDeployment = Pick<DomainParams, "chainId" | "verifyingContract">;
+const SIMULATION_APPROVAL_DEPLOYMENT: ApprovalDeployment = {
+  chainId: 31337, verifyingContract: "0x000000000000000000000000000000000000a221",
+};
+
 export interface A2AConversionServerOptions {
   agentId: string;
-  /** Server agent's own key pair; generated if omitted. Its key may never issue approvals. */
+  /** Server agent's Ed25519 transport key pair; generated if omitted. */
   keyPair?: AgentKeyPair;
   /** Agent-level max OKRW per request (integer string or bigint). */
   maxOkrwPerConversion: bigint | string;
@@ -100,8 +106,10 @@ export interface A2AConversionServerOptions {
   windowMs?: number;
   /** Allowlist of senderAgentId -> Ed25519 SPKI public key PEM. When set, unknown senders are rejected. */
   trustedSenders?: Record<string, string>;
-  /** Only approval tokens issued (and Ed25519-signed) by this key are accepted. */
-  trustedApprovalAuthorityPublicKeyPem?: string;
+  /** Pinned EVM owner address. Required for conversion along with handlers.verifyApproval. */
+  trustedOwnerAddress?: OwnerApprovalEnvelope["message"]["owner"];
+  /** Expected EIP-712 deployment; defaults to the off-chain simulation namespace. */
+  approvalDeployment?: ApprovalDeployment;
   replay?: ReplayGuardOptions;
   /** okrw = amount * rateNum / rateDen. Default 1:1. */
   rateNum?: bigint;
@@ -120,36 +128,6 @@ class SkillError extends Error {
 function parseInt10(v: unknown): bigint | undefined {
   if (typeof v !== "string" || !/^\d+$/.test(v)) return undefined;
   return BigInt(v);
-}
-
-/** Normalizes a public key PEM to base64 SPKI DER; undefined when unparsable. */
-export function normalizeSpkiPem(pem: unknown): string | undefined {
-  if (typeof pem !== "string") return undefined;
-  try {
-    return createPublicKey(pem).export({ type: "spki", format: "der" }).toString("base64");
-  } catch {
-    return undefined;
-  }
-}
-
-/** Same canonical byte layout as policy-ifc ApprovalAuthority. */
-export function approvalTokenSigningBytes(t: OneTimeApprovalToken): Buffer {
-  const body = {
-    version: t.version, tokenId: t.tokenId, nonce: t.nonce, actionType: t.actionType,
-    recipient: t.recipient, payloadHash: t.payloadHash, scope: t.scope,
-    issuedAt: t.issuedAt, expiresAt: t.expiresAt, issuerPublicKeyPem: t.issuerPublicKeyPem,
-  };
-  return Buffer.from(canonicalJson(body), "utf8");
-}
-
-export function verifyApprovalTokenSignature(t: OneTimeApprovalToken): boolean {
-  try {
-    const key = createPublicKey(t.issuerPublicKeyPem);
-    if (key.asymmetricKeyType !== "ed25519") return false;
-    return verify(null, approvalTokenSigningBytes(t), key, Buffer.from(t.signature, "base64"));
-  } catch {
-    return false;
-  }
 }
 
 const STATE_NAMES: Partial<Record<TaskState, ConversionTaskState>> = {
@@ -209,6 +187,9 @@ export class A2AConversionServer implements AgentExecutor {
   private readonly maxWindow: bigint;
   private readonly windowMs: number;
   private readonly now: () => number;
+  private readonly trustedOwnerAddress?: string;
+  private readonly approvalDeployment: ApprovalDeployment;
+  private readonly approvalNonces = new Set<string>();
   private readonly spent = new Map<string, { at: number; amount: bigint }[]>();
   private readonly taskOwners = new Map<string, string>();
   private readonly canceled = new Set<string>();
@@ -223,6 +204,8 @@ export class A2AConversionServer implements AgentExecutor {
     this.agentId = opts.agentId;
     this.keyPair = opts.keyPair ?? generateAgentKeyPair();
     this.now = opts.now ?? Date.now;
+    this.trustedOwnerAddress = opts.trustedOwnerAddress?.toLowerCase();
+    this.approvalDeployment = { ...(opts.approvalDeployment ?? SIMULATION_APPROVAL_DEPLOYMENT) };
     this.guard = new ReplayGuard({ now: this.now, ...opts.replay });
     this.maxOkrw = BigInt(opts.maxOkrwPerConversion);
     this.maxWindow = opts.maxOkrwPerWindow !== undefined ? BigInt(opts.maxOkrwPerWindow) : this.maxOkrw * 3n;
@@ -353,13 +336,19 @@ export class A2AConversionServer implements AgentExecutor {
     const quoted = parseInt10(quote?.okrwAmount);
     if (quoted === undefined) throw new SkillError("invalid-quote", "quote handler returned invalid okrwAmount");
     const requested = input.okrwAmount !== undefined ? BigInt(input.okrwAmount) : quoted;
-    const effective = quoted > requested ? quoted : requested;
-    if (effective > this.maxOkrw) {
-      throw new SkillError("spending-limit-exceeded", `OKRW ${effective} exceeds per-request agent limit ${this.maxOkrw}`);
+    const quotedOrRequested = quoted > requested ? quoted : requested;
+    if (quotedOrRequested > this.maxOkrw) {
+      throw new SkillError("spending-limit-exceeded", `OKRW ${quotedOrRequested} exceeds per-request agent limit ${this.maxOkrw}`);
     }
     if (payload.skill === SKILL_QUOTE) return quote;
 
-    await this.checkApproval(env, input);
+    const token = await this.checkApproval(input, env.senderAgentId);
+    const { direction, amountIn, amountOut } = token.message;
+    const approvedOkrw = BigInt(direction === 0 ? amountOut : amountIn);
+    const effective = approvedOkrw > quotedOrRequested ? approvedOkrw : quotedOrRequested;
+    if (effective > this.maxOkrw) {
+      throw new SkillError("spending-limit-exceeded", `OKRW ${effective} exceeds per-request agent limit ${this.maxOkrw}`);
+    }
 
     const sender = env.senderAgentId;
     const now = this.now();
@@ -372,48 +361,53 @@ export class A2AConversionServer implements AgentExecutor {
     const entry = { at: now, amount: effective };
     this.spent.get(sender)!.push(entry);
     onReserve(entry);
+    await this.bindApproval(token, input, sender);
+    if (token.message.deadline < Math.floor(this.now() / 1000)) {
+      throw new SkillError("approval-expired", "approval expired before conversion");
+    }
     const receipt = this.opts.handlers?.convert ? await this.opts.handlers.convert(input, quote) : { status: "simulated" };
-    return { quote, receipt, approvalNonce: input.approvalToken!.nonce };
+    return { quote, receipt, approvalNonce: token.message.nonce };
   }
 
-  private async checkApproval(env: SignedA2AEnvelope<unknown>, input: ConversionInput): Promise<void> {
+  private async checkApproval(input: ConversionInput, sender: string): Promise<OwnerApprovalEnvelope> {
     const token = input.approvalToken;
-    if (!token || typeof token !== "object" || typeof token.signature !== "string" || typeof token.issuerPublicKeyPem !== "string") {
-      throw new SkillError("approval-required", "app2app.convert requires a user OneTimeApprovalToken");
+    if (token == null) {
+      throw new SkillError("approval-required", "app2app.convert requires a v1 EIP-712 owner approval");
     }
-    if (typeof token.expiresAt !== "number" || token.expiresAt <= this.now()) {
-      throw new SkillError("approval-expired", "approval token expired");
+    if (!this.trustedOwnerAddress || !this.opts.handlers?.verifyApproval) {
+      throw new SkillError("approval-verifier-not-configured", "owner address and conversion approval verifier are both required");
     }
-    const issuer = normalizeSpkiPem(token.issuerPublicKeyPem);
-    if (!issuer) throw new SkillError("approval-invalid", "approval issuer key is not a valid public key");
-    const senderKey = normalizeSpkiPem(env.senderPublicKeyPem);
-    const trustedSenderKey = normalizeSpkiPem(this.opts.trustedSenders?.[env.senderAgentId]);
-    if (issuer === senderKey || issuer === trustedSenderKey) {
-      throw new SkillError("self-approval-forbidden", "calling agent may not approve its own request");
+    const verified = await verifyOwnerApproval(token, {
+      ...this.approvalDeployment, partnerId: input.appId, nowSec: Math.floor(this.now() / 1000),
+    });
+    if (!verified.valid) {
+      const code = verified.code === "MW3_APPROVAL_EXPIRED" ? "approval-expired"
+        : verified.code === "MW3_DOMAIN_MISMATCH" ? "approval-domain-mismatch" : "approval-invalid";
+      throw new SkillError(code, verified.error);
     }
-    if (issuer === normalizeSpkiPem(this.keyPair.publicKeyPem)) {
-      throw new SkillError("self-approval-forbidden", "this agent may not approve its own conversions");
+    if (token.message.owner.toLowerCase() !== this.trustedOwnerAddress) {
+      throw new SkillError("approval-untrusted-issuer", "approval was not signed by the configured owner");
     }
-    const authority = this.opts.trustedApprovalAuthorityPublicKeyPem;
-    const verifier = this.opts.handlers?.verifyApproval;
-    if (!authority && !verifier) {
-      throw new SkillError("approval-verifier-not-configured", "no approval authority or verifier configured (fail closed)");
+    if (token.message.agentIdHash.toLowerCase() !== agentIdHash(sender)) {
+      throw new SkillError("approval-invalid", "approval is not for the authenticated sender");
     }
-    if (authority) {
-      if (issuer !== normalizeSpkiPem(authority)) {
-        throw new SkillError("approval-untrusted-issuer", "approval token not issued by the trusted approval authority");
-      }
-      if (!verifyApprovalTokenSignature(token)) throw new SkillError("approval-invalid", "approval token signature invalid");
+    return token;
+  }
+
+  private async bindApproval(token: OwnerApprovalEnvelope, input: ConversionInput, sender: string): Promise<void> {
+    // Equivalent decimal encodings must not bypass the one-use uint256 nonce check.
+    const nonce = BigInt(token.message.nonce).toString();
+    if (this.approvalNonces.has(nonce)) throw new SkillError("approval-replayed", "approval nonce already used");
+    this.approvalNonces.add(nonce);
+    let approved = false;
+    try {
+      approved = (await this.opts.handlers?.verifyApproval?.(token, input, sender)) === true;
+    } catch {
+      // A failed application check must not authorize the conversion.
     }
-    if (verifier) {
-      let approved = false;
-      try {
-        approved = (await verifier(token, input)) === true;
-      } catch {
-        approved = false;
-      }
-      if (!approved) throw new SkillError("approval-invalid", "approval token rejected");
-    }
+    if (approved) return;
+    this.approvalNonces.delete(nonce);
+    throw new SkillError("approval-invalid", "approval token rejected");
   }
 
   // ---------------------------------------------------------------- HTTP

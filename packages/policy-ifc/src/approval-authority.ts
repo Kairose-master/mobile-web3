@@ -1,120 +1,145 @@
-import { generateKeyPairSync, randomBytes, randomUUID, sign, verify, createPublicKey, type KeyObject } from "node:crypto";
-import { canonicalJson, sha256Hex, type ActionCategory, type OneTimeApprovalToken } from "@mobile-web3/shared";
+import { randomBytes } from "node:crypto";
+import { canonicalJson, type PolicyEvaluationRequest } from "@mobile-web3/shared";
+import {
+  agentIdHash, buildApp2AppDomain, hashQuote, signOwnerApproval, verifyOwnerApproval,
+  type DomainParams, type OwnerApprovalEnvelope, type OwnerApprovalMessage, type ProtocolQuote,
+} from "@mobile-web3/protocol";
+import { keccak256, stringToBytes, zeroAddress, type Address, type Hex } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
-export interface IssueApprovalInput {
-  actionType: ActionCategory;
-  recipient: string;
-  payload: unknown;
-  scope: string;
-  ttlSeconds: number;
-  now?: number;
+export type ConsumeApprovalContext = Pick<PolicyEvaluationRequest, "actionType" | "recipient" | "payload" | "callerAgentId" | "appId" | "action" | "amountOkrwMinor" | "now">;
+export interface IssueApprovalInput extends ConsumeApprovalContext { ttlSeconds: number }
+export type ApprovalFailureCode = "APPROVAL_MALFORMED" | "APPROVAL_UNTRUSTED_ISSUER" | "APPROVAL_BAD_SIGNATURE" |
+  "APPROVAL_DOMAIN_MISMATCH" | "APPROVAL_EXPIRED" | "APPROVAL_RECIPIENT_MISMATCH" | "APPROVAL_PAYLOAD_MISMATCH" | "APPROVAL_REPLAYED";
+export type ConsumeApprovalResult = { ok: true; nonce: string } | { ok: false; code: ApprovalFailureCode; reason: string };
+
+export type ApprovalDeployment = Pick<DomainParams, "chainId" | "verifyingContract">;
+export interface ApprovalVerifierOptions { ownerAddress: Address; deployment: ApprovalDeployment }
+
+/** Isolated namespace for off-chain simulations; production callers supply their own deployment. */
+export const SIMULATION_APPROVAL_DEPLOYMENT: ApprovalDeployment = {
+  chainId: 31337,
+  verifyingContract: "0x000000000000000000000000000000000000a221",
+};
+
+const addressPattern = /^0x[0-9a-fA-F]{40}$/;
+const hash = (value: unknown) => keccak256(stringToBytes(canonicalJson(value)));
+
+/** The quote is the stored v1 quote, not a quote provided with an approval submission. */
+export interface ConversionApprovalPayload {
+  quote: ProtocolQuote;
+  payer?: Address;
 }
 
-export interface ConsumeApprovalContext {
-  actionType: ActionCategory;
-  recipient: string;
-  payload: unknown;
-  now?: number;
-}
-
-export type ApprovalFailureCode =
-  | "APPROVAL_MALFORMED"
-  | "APPROVAL_UNTRUSTED_ISSUER"
-  | "APPROVAL_BAD_SIGNATURE"
-  | "APPROVAL_EXPIRED"
-  | "APPROVAL_NOT_YET_VALID"
-  | "APPROVAL_ACTION_MISMATCH"
-  | "APPROVAL_RECIPIENT_MISMATCH"
-  | "APPROVAL_PAYLOAD_MISMATCH"
-  | "APPROVAL_REPLAYED";
-
-export type ConsumeApprovalResult =
-  | { ok: true; nonce: string }
-  | { ok: false; code: ApprovalFailureCode; reason: string };
-
-type Unsigned = Omit<OneTimeApprovalToken, "signature">;
-
-function signingBytes(t: Unsigned): Buffer {
-  const body: Unsigned = {
-    version: t.version, tokenId: t.tokenId, nonce: t.nonce, actionType: t.actionType,
-    recipient: t.recipient, payloadHash: t.payloadHash, scope: t.scope,
-    issuedAt: t.issuedAt, expiresAt: t.expiresAt, issuerPublicKeyPem: t.issuerPublicKeyPem,
-  };
-  return Buffer.from(canonicalJson(body), "utf8");
-}
-
-/** Issues and consumes Ed25519-signed, single-use approval tokens. Fail-closed. */
-export class ApprovalAuthority {
-  private readonly privateKey: KeyObject;
-  private readonly publicKey: KeyObject;
-  readonly publicKeyPem: string;
-  private readonly spentNonces = new Set<string>();
-
-  constructor() {
-    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-    this.privateKey = privateKey;
-    this.publicKey = publicKey;
-    this.publicKeyPem = publicKey.export({ type: "spki", format: "pem" }).toString();
-  }
-
-  issueOneTimeApproval(input: IssueApprovalInput): OneTimeApprovalToken {
-    if (!(input.ttlSeconds > 0) || !Number.isFinite(input.ttlSeconds)) throw new Error("ttlSeconds must be a positive finite number");
-    const issuedAt = input.now ?? Date.now();
-    const unsigned: Unsigned = {
-      version: "1",
-      tokenId: randomUUID(),
-      nonce: randomBytes(32).toString("hex"),
-      actionType: input.actionType,
-      recipient: input.recipient,
-      payloadHash: sha256Hex(input.payload),
-      scope: input.scope,
-      issuedAt,
-      expiresAt: issuedAt + Math.floor(input.ttlSeconds * 1000),
-      issuerPublicKeyPem: this.publicKeyPem,
+function approvalTarget(ctx: ConsumeApprovalContext) {
+  if (ctx.action === "value.convert" || ctx.action === "value.convert.inbound" || ctx.action === "a2a.convert") {
+    const { quote, payer } = ctx.payload as ConversionApprovalPayload;
+    if (!ctx.callerAgentId || !addressPattern.test(ctx.recipient) || ctx.actionType !== "payment") throw new Error("Conversion approval context is incomplete");
+    return {
+      partnerId: quote.partnerId,
+      // The v1 inbound message identifies the pool, not the payer. Bind the simulator's payer in the conversion ID.
+      conversionId: hash([quote.direction, quote.partnerId, quote.quoteId, payer?.toLowerCase() ?? null]),
+      quoteHash: hashQuote(quote), direction: quote.direction === "outbound" ? 0 as const : 1 as const,
+      amountIn: quote.amountIn, amountOut: quote.amountOut, recipient: ctx.recipient.toLowerCase() as Address,
+      expiresAt: quote.expiresAt,
     };
-    const signature = sign(null, signingBytes(unsigned), this.privateKey).toString("base64");
-    return { ...unsigned, signature };
+  }
+  // Non-conversion IFC actions reuse the envelope but not the v1 conversion quote format.
+  const partnerId = `ifc:${ctx.appId ?? "local"}`;
+  const quoteHash = hash([ctx.actionType, ctx.action ?? null, ctx.recipient, ctx.payload, ctx.amountOkrwMinor?.toString() ?? null]);
+  return { partnerId, conversionId: quoteHash, quoteHash, direction: 0 as const,
+    amountIn: "0", amountOut: ctx.amountOkrwMinor?.toString() ?? "0",
+    recipient: addressPattern.test(ctx.recipient) ? ctx.recipient.toLowerCase() as Address : zeroAddress,
+    expiresAt: Number.MAX_SAFE_INTEGER };
+}
+
+function approvalFields(ctx: ConsumeApprovalContext, owner: Address, deployment: ApprovalDeployment) {
+  const { partnerId, expiresAt, ...target } = approvalTarget(ctx);
+  const domain = buildApp2AppDomain({ ...deployment, partnerId });
+  const message: Omit<OwnerApprovalMessage, "nonce" | "deadline"> = {
+    ...target, partnerIdHash: domain.salt, owner, agent: zeroAddress, agentIdHash: agentIdHash(ctx.callerAgentId ?? ""),
+  };
+  return { domain, message, partnerId, expiresAt };
+}
+
+const fail = (code: ApprovalFailureCode, reason: string): ConsumeApprovalResult => ({ ok: false, code, reason });
+
+/** Verifies against a pinned owner address and deployment. Contains no signing key. */
+export class ApprovalVerifier {
+  private readonly spentNonces = new Set<string>();
+  readonly ownerAddress: Address;
+  readonly deployment: ApprovalDeployment;
+
+  constructor({ ownerAddress, deployment }: ApprovalVerifierOptions) {
+    if (!addressPattern.test(ownerAddress) || ownerAddress.toLowerCase() === zeroAddress) throw new Error("Invalid owner address");
+    if (!addressPattern.test(deployment.verifyingContract) || deployment.verifyingContract.toLowerCase() === zeroAddress ||
+      !Number.isSafeInteger(deployment.chainId) || deployment.chainId < 1) throw new Error("Invalid approval deployment");
+    this.ownerAddress = ownerAddress.toLowerCase() as Address;
+    this.deployment = Object.freeze({ ...deployment });
   }
 
-  isSpent(nonce: string): boolean {
-    return this.spentNonces.has(nonce);
-  }
+  isSpent(nonce: string): boolean { return this.spentNonces.has(nonce); }
 
-  /** Verifies without consuming. */
-  verifyApproval(token: OneTimeApprovalToken, ctx: ConsumeApprovalContext): ConsumeApprovalResult {
-    const fail = (code: ApprovalFailureCode, reason: string): ConsumeApprovalResult => ({ ok: false, code, reason });
+  async verifyApproval(approval: OwnerApprovalEnvelope, ctx: ConsumeApprovalContext): Promise<ConsumeApprovalResult> {
     try {
-      if (!token || token.version !== "1" || typeof token.nonce !== "string" || !token.nonce || typeof token.signature !== "string"
-        || typeof token.issuedAt !== "number" || typeof token.expiresAt !== "number") {
-        return fail("APPROVAL_MALFORMED", "token is malformed");
+      const token = structuredClone(approval);
+      const expected = approvalFields(ctx, this.ownerAddress, this.deployment);
+      const nowSec = Math.floor((ctx.now ?? Date.now()) / 1000);
+      const verified = await verifyOwnerApproval(token, { ...this.deployment, partnerId: expected.partnerId, nowSec });
+      if (!verified.valid) {
+        switch (verified.code) {
+          case "MW3_INVALID_SCHEMA": return fail("APPROVAL_MALFORMED", verified.error);
+          case "MW3_DOMAIN_MISMATCH": return fail("APPROVAL_DOMAIN_MISMATCH", verified.error);
+          case "MW3_APPROVAL_EXPIRED": return fail("APPROVAL_EXPIRED", verified.error);
+          default: return fail("APPROVAL_BAD_SIGNATURE", verified.error);
+        }
       }
-      // Only trust our own key, regardless of the PEM embedded in the token.
-      let embedded: string;
-      try {
-        embedded = createPublicKey(token.issuerPublicKeyPem).export({ type: "spki", format: "pem" }).toString();
-      } catch {
-        return fail("APPROVAL_UNTRUSTED_ISSUER", "issuer key unparseable");
+      const m = token.message;
+      if (m.owner.toLowerCase() !== this.ownerAddress) return fail("APPROVAL_UNTRUSTED_ISSUER", "approval signer is not the configured owner");
+      const { nonce: wireNonce, deadline, ...signed } = m;
+      const nonce = BigInt(wireNonce).toString();
+      if (this.isSpent(nonce)) return fail("APPROVAL_REPLAYED", "approval nonce already spent");
+      if (deadline > expected.expiresAt || nowSec > expected.expiresAt) return fail("APPROVAL_EXPIRED", "approval extends beyond the quote or the quote expired");
+      if (signed.recipient.toLowerCase() !== expected.message.recipient) return fail("APPROVAL_RECIPIENT_MISMATCH", "recipient mismatch");
+      for (const key of Object.keys(expected.message) as Array<keyof typeof signed>) {
+        const value = signed[key];
+        if ((typeof value === "string" && value.startsWith("0x") ? value.toLowerCase() : value) !== expected.message[key]) {
+          return fail("APPROVAL_PAYLOAD_MISMATCH", `${key} does not match the request`);
+        }
       }
-      if (embedded !== this.publicKeyPem) return fail("APPROVAL_UNTRUSTED_ISSUER", "token not issued by this authority");
-      const { signature, ...rest } = token;
-      const okSig = verify(null, signingBytes(rest), this.publicKey, Buffer.from(signature, "base64"));
-      if (!okSig) return fail("APPROVAL_BAD_SIGNATURE", "signature verification failed");
-      if (this.spentNonces.has(token.nonce)) return fail("APPROVAL_REPLAYED", "approval nonce already spent");
-      const now = ctx.now ?? Date.now();
-      if (now >= token.expiresAt) return fail("APPROVAL_EXPIRED", "approval expired");
-      if (now < token.issuedAt) return fail("APPROVAL_NOT_YET_VALID", "approval issued in the future");
-      if (token.actionType !== ctx.actionType) return fail("APPROVAL_ACTION_MISMATCH", "actionType mismatch");
-      if (token.recipient !== ctx.recipient) return fail("APPROVAL_RECIPIENT_MISMATCH", "recipient mismatch");
-      if (token.payloadHash !== sha256Hex(ctx.payload)) return fail("APPROVAL_PAYLOAD_MISMATCH", "payload hash mismatch");
-      return { ok: true, nonce: token.nonce };
-    } catch (e) {
-      return fail("APPROVAL_MALFORMED", `verification error: ${(e as Error).message}`);
+      return { ok: true, nonce };
+    } catch {
+      return fail("APPROVAL_MALFORMED", "invalid approval or request context");
     }
   }
 
-  consumeApproval(token: OneTimeApprovalToken, ctx: ConsumeApprovalContext): ConsumeApprovalResult {
-    const res = this.verifyApproval(token, ctx);
-    if (res.ok) this.spentNonces.add(res.nonce);
-    return res;
+  /** The optional synchronous guard is checked after signature verification and before spending the nonce. */
+  async consumeApproval(token: OwnerApprovalEnvelope, ctx: ConsumeApprovalContext, guard?: () => boolean): Promise<ConsumeApprovalResult | undefined> {
+    const result = await this.verifyApproval(token, ctx);
+    if (!result.ok) return result;
+    if (this.isSpent(result.nonce)) return fail("APPROVAL_REPLAYED", "approval nonce already spent");
+    if (guard && !guard()) return undefined;
+    this.spentNonces.add(result.nonce);
+    return result;
+  }
+}
+
+/** Owner-side signer, or an in-process signer for tests and local demos. */
+export class ApprovalAuthority extends ApprovalVerifier {
+  readonly #privateKey: Hex;
+
+  constructor(privateKey = generatePrivateKey(), deployment = SIMULATION_APPROVAL_DEPLOYMENT) {
+    super({ ownerAddress: privateKeyToAccount(privateKey).address, deployment });
+    this.#privateKey = privateKey;
+  }
+
+  async issueOneTimeApproval(input: IssueApprovalInput): Promise<OwnerApprovalEnvelope> {
+    if (!Number.isFinite(input.ttlSeconds) || input.ttlSeconds <= 0) throw new Error("ttlSeconds must be positive and finite");
+    const { domain, message, expiresAt } = approvalFields(input, this.ownerAddress, this.deployment);
+    const now = input.now ?? Date.now();
+    const deadline = Math.min(expiresAt, Math.floor((now + input.ttlSeconds * 1000) / 1000));
+    if (deadline < Math.floor(now / 1000)) throw new Error("quote has expired; request a new quote");
+    const nonce = BigInt(`0x${randomBytes(32).toString("hex")}`).toString();
+    return signOwnerApproval({ privateKey: this.#privateKey, domain, message: { ...message, nonce, deadline } });
   }
 }

@@ -514,10 +514,7 @@ export const ownerApprovalSchema: JsonSchemaObject = {
     },
     scheme: {
       type: "string",
-      enum: [
-        "eip712",
-        "ed25519"
-      ]
+      const: "eip712"
     },
     domain: {
       $ref: "#/$defs/eip712Domain"
@@ -585,50 +582,9 @@ export const ownerApprovalSchema: JsonSchemaObject = {
       }
     },
     signature: {
-      type: "string",
-      description: "65 bytes for eip712, 64 bytes for ed25519."
+      $ref: "#/$defs/signature65"
     }
   },
-  allOf: [
-    {
-      if: {
-        properties: {
-          scheme: {
-            const: "eip712"
-          }
-        },
-        required: [
-          "scheme"
-        ]
-      },
-      then: {
-        properties: {
-          signature: {
-            $ref: "#/$defs/signature65"
-          }
-        }
-      }
-    },
-    {
-      if: {
-        properties: {
-          scheme: {
-            const: "ed25519"
-          }
-        },
-        required: [
-          "scheme"
-        ]
-      },
-      then: {
-        properties: {
-          signature: {
-            $ref: "#/$defs/signature64"
-          }
-        }
-      }
-    }
-  ],
   $defs: {
     uintString: {
       type: "string",
@@ -650,11 +606,6 @@ export const ownerApprovalSchema: JsonSchemaObject = {
       type: "string",
       pattern: "^0x[0-9a-fA-F]{130}$",
       description: "65-byte secp256k1 signature (r || s || v) as 0x-prefixed hex."
-    },
-    signature64: {
-      type: "string",
-      pattern: "^0x[0-9a-fA-F]{128}$",
-      description: "64-byte Ed25519 signature as 0x-prefixed hex."
     },
     unixSeconds: {
       type: "integer",

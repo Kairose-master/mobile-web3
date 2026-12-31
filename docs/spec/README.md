@@ -59,10 +59,10 @@ See [section 14](./v1/SPEC.md#14-conformance) for the full matrix and what the s
 
 | Component | What works today | What is missing |
 | :--- | :--- | :--- |
-| Protocol library | Schemas, EIP-712 signing and verification, mandate limits, webhook HMAC | Persistent storage, Ed25519 approvals, smart contract wallets |
+| Protocol library | Schemas, EIP-712 signing and verification, mandate limits, webhook HMAC | Persistent storage, smart contract wallets |
 | Reference partner server | All v1 endpoints, in memory | Caller authentication by default, webhook retries, audit log, durable state |
 | `OkrwConversionPool` contract | Verifies outbound owner approvals on local Anvil and [Maroo testnet](../deployments/maroo-testnet.md) | External audit, mainnet deployment, on-chain mandates, owner-signed inbound |
-| MCP server and A2A agent | Owner-approved conversions with their own Ed25519 formats | v1 approval format and `MW3_*` errors |
+| MCP server and A2A agent | v1 EIP-712 owner approvals; A2A uses Ed25519 for transport only | Full `MW3_*` error mapping and partner HTTP conformance |
 | x402 v2 payments | Local native-coin demo | Full x402 coverage, multi-host operation |
 | ERC-8004 metadata | Optional fields | Nothing planned as a requirement. The standard is a [draft](https://eips.ethereum.org/EIPS/eip-8004) |
 

@@ -47,7 +47,7 @@ const { appId } = app.manifest;
 /** Stands in for the owner's approval screen. In production the signing key stays on the owner's device. */
 function ownerApproves(consent: ConsentPayload | InboundConsentPayload) {
   const recipient = consent.direction === "outbound" ? consent.recipient : consent.appPoolAddress;
-  return owner.issueOneTimeApproval({ actionType: "payment", recipient, payload: consent, scope: "app2app.convert", ttlSeconds: 60 });
+  return owner.issueOneTimeApproval({ actionType: "payment", action: consent.direction === "outbound" ? "value.convert" : "value.convert.inbound", callerAgentId: AGENT, recipient, payload: consent, ttlSeconds: 60 });
 }
 
 async function printBalances(label: string) {
@@ -66,14 +66,14 @@ assert.ok(!unapproved.ok && unapproved.error.includes("REQUIRE_OWNER_APPROVAL"))
 console.log("  agent request without approval: refused");
 
 const outConsent = coordinator.buildConsentPayload(outQuote, WALLET);
-const selfSigned = new ApprovalAuthority().issueOneTimeApproval({
-  actionType: "payment", recipient: WALLET, payload: outConsent, scope: "app2app.convert", ttlSeconds: 60,
+const selfSigned = await new ApprovalAuthority().issueOneTimeApproval({
+  actionType: "payment", action: "value.convert", callerAgentId: AGENT, recipient: WALLET, payload: outConsent, ttlSeconds: 60,
 });
 const selfApproved = await coordinator.convert({ ...outRequest, approvalToken: selfSigned });
 assert.ok(!selfApproved.ok && selfApproved.error.includes("APPROVAL_UNTRUSTED_ISSUER"));
 console.log("  approval signed by the agent itself: refused");
 
-const outbound = await coordinator.convert({ ...outRequest, approvalToken: ownerApproves(outConsent) });
+const outbound = await coordinator.convert({ ...outRequest, approvalToken: await ownerApproves(outConsent) });
 assert.ok(outbound.ok, outbound.ok ? undefined : outbound.error);
 assert.ok(verifyReceipt(outbound.receipt, receipts.publicKeyPem));
 console.log("  owner-approved request: converted, signed receipt verified");
@@ -91,7 +91,7 @@ const inbound = await coordinator.convertInbound({
   payer: WALLET,
   callerAgentId: AGENT,
   idempotencyKey: "demo-inbound-1",
-  approvalToken: ownerApproves(coordinator.buildInboundConsentPayload(inQuote, WALLET)),
+  approvalToken: await ownerApproves(coordinator.buildInboundConsentPayload(inQuote, WALLET)),
 });
 assert.ok(inbound.ok, inbound.ok ? undefined : inbound.error);
 assert.ok(verifyReceipt(inbound.receipt, receipts.publicKeyPem));
