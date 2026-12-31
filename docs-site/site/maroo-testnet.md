@@ -12,12 +12,15 @@ These are the settings recorded after the 2026-12-30 reset, not a live status ch
 | Explorer | <https://explorer-testnet.maroo.io> |
 | Faucet | <https://faucet.maroo.io> (wallet connection and reCAPTCHA) |
 | Native coin | tOKRW, 18 decimals, not ERC-20 |
-| Current default pool | [0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF) |
+| Current default pool | [0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd](https://explorer-testnet.maroo.io/address/0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd) |
+| Previous pool | [0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF) |
 | Retired pool | [0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732) |
 
 ## Which results apply to which pool?
 
-The current `OkrwConversionPool` was deployed and source-verified on December 30, 2026. The [deployment record](https://github.com/Kairose-master/mobile-web3/blob/main/docs/deployments/maroo-testnet.md) reports one owner-approved settlement and one replay reverted with `NonceAlreadyUsed`. The old pool has an unsigned `settle` entry point. It remains on-chain but is retired from this repository: do not use or fund it. The recorded iOS app-to-app settlement, level 1 conformance run, and MeshKit runs used the **old** pool, not the current one.
+The current `OkrwConversionPool` was deployed and source-verified on December 31, 2026 (KST). It requires on-chain owner registration for each partner and supports ERC-1271 smart-wallet approvals. The [deployment record](https://github.com/Kairose-master/mobile-web3/blob/main/docs/deployments/maroo-testnet.md) records a registered-owner settlement, a replay reverted with `NonceAlreadyUsed`, and an unregistered owner rejected with `OwnerNotRegistered` on the hardened pool.
+
+The previous pool accepted EOA approvals only and had no owner registry. Its December 30 and 31 script runs are separate from the hardened deployment. The retired pool has an unsigned `settle` entry point: do not use or fund it. The recorded iOS app-to-app settlement, level 1 conformance run, and MeshKit runs used the retired pool, not the current one.
 
 ## Read-only network check
 

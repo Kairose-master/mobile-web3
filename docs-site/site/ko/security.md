@@ -1,14 +1,14 @@
 # 보안 모델
 
-::: warning 보안 업데이트 예정 — 아직 미구현
-온체인 소유자 레지스트리와 소유자 승인용 ERC-1271 스마트 지갑 서명 검증은 아직 적용되지 않았습니다. 현재 출금 컨트랙트는 두 기능 모두 지원하지 않으며, 외부 소유 계정(EOA)의 v1 EIP-712 서명을 검증합니다.
-:::
-
 ## 현재 풀이 검증하는 것
 
-`OkrwConversionPool`은 설정된 코디네이터의 출금 정산 호출만 받습니다. EIP-712 서명자가 승인에 명시된 소유자와 일치하는지 검증하고, 이미 사용한 소유자 논스나 전환 ID는 거부합니다. 승인 후 서명된 조건을 바꿀 수 없습니다. 서명 도메인은 체인과 컨트랙트를, 파트너별 데이터는 파트너를 구분합니다. 정산 전에 파트너는 요청을 저장된 견적과 대조합니다.
+`OkrwConversionPool`은 설정된 코디네이터의 출금 정산 호출만 받습니다. 승인에 명시된 소유자 주소를 기준으로 EIP-712 서명을 검증합니다. 외부 소유 계정(EOA)에는 ECDSA를, 스마트 지갑에는 OpenZeppelin `SignatureChecker`를 통한 ERC-1271 검증을 사용합니다. 만료된 승인, 이미 사용한 소유자 논스, 중복 전환 ID는 거부합니다. 서명은 정산 조건을 포함하고, 서명 도메인은 승인을 체인·풀·파트너에 묶습니다.
 
-풀은 **파트너의 사용자에게 어떤 소유자가 연결되어 있는지 알지 못합니다**. 올바른 소유자의 승인을 제출할 책임은 코디네이터가 집니다. 따라서 소유자 키가 안전하더라도 코디네이터 키가 유출되면 풀의 유동성이 위험해집니다. 코디네이터 키를 에이전트에 제공하지 마세요.
+발행자는 `setPartnerRegistrar`로 파트너별 등록 담당자를 지정합니다. 발행자 또는 해당 파트너의 등록 담당자는 `registerOwner`로 지갑 하나를, `registerOwners`로 여러 지갑을 등록하고, `revokeOwner`로 등록을 해제할 수 있습니다. `isRegisteredOwner`로 등록 여부를 조회할 수 있습니다. 해당 파트너에 등록되지 않은 소유자로 `settleOutboundWithOwnerApproval`을 호출하면 `OwnerNotRegistered`로 되돌립니다.
+
+## 풀이 검증하지 않는 것
+
+등록은 지갑을 파트너 및 계정 ID 해시에 연결하지만, 어떤 사용자가 지갑을 제어하는지 또는 견적이 파트너 기록과 일치하는지는 증명하지 않습니다. 사용자와 지갑의 연결, 견적 검증, 포인트 잔액 관리는 오프체인에 남습니다. 정산은 여전히 코디네이터의 가용성과 키 보안, 발행자와 등록 담당자의 정확한 등록 관리에 의존합니다. 코디네이터 키를 에이전트에 제공하지 마세요.
 
 ## 서명기 분리
 
@@ -19,4 +19,4 @@
 
 입금 승인은 오프체인에서 검증하고 온체인에서는 소유자가 직접 입금합니다. 별도 x402 데모는 이 소유자 승인 흐름을 사용하지 않습니다. Ed25519 전송 및 영수증 서명은 가치 이동을 승인하지 않습니다.
 
-이 프로토타입은 외부 감사를 받지 않았습니다. 적합성 테스트는 감사가 아닙니다. 메인넷이나 실제 자금에 사용하지 마세요. [v1 위협 모델](https://github.com/Kairose-master/mobile-web3/blob/main/docs/spec/v1/SECURITY.md), [이 문서 기준 버전의 컨트랙트 소스](https://github.com/Kairose-master/mobile-web3/blob/c5d25942294464d09c961c654df33ae2b5e9fdcc/contracts/src/OkrwConversionPool.sol), [취약점 신고 정책](https://github.com/Kairose-master/mobile-web3/blob/main/SECURITY.md)을 참고하세요.
+이 프로토타입은 외부 감사를 받지 않았습니다. 적합성 테스트는 감사가 아닙니다. 메인넷이나 실제 자금에 사용하지 마세요. [v1 위협 모델](https://github.com/Kairose-master/mobile-web3/blob/main/docs/spec/v1/SECURITY.md), [보안 강화된 컨트랙트 소스](https://github.com/Kairose-master/mobile-web3/blob/dbb2db8c6ab0ae0c32f3f602a11c862f8ab1f04f/contracts/src/OkrwConversionPool.sol), [취약점 신고 정책](https://github.com/Kairose-master/mobile-web3/blob/main/SECURITY.md)을 참고하세요.

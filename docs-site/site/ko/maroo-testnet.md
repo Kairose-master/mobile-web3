@@ -12,12 +12,15 @@
 | 탐색기 | <https://explorer-testnet.maroo.io> |
 | 파우셋 | <https://faucet.maroo.io> (지갑 연결 및 reCAPTCHA 필요) |
 | 네이티브 코인 | tOKRW, 소수점 18자리, ERC-20 아님 |
-| 현재 기본 풀 | [0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF) |
+| 현재 기본 풀 | [0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd](https://explorer-testnet.maroo.io/address/0xAA1098129c39e8d15bf48E7Cc389be187bA18eCd) |
+| 이전 기본 풀 | [0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF](https://explorer-testnet.maroo.io/address/0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF) |
 | 폐기된 풀 | [0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732) |
 
 ## 각 풀의 검증 기록
 
-현재 `OkrwConversionPool`은 2026년 12월 30일 배포되었고 소스 검증을 마쳤습니다. [배포 기록](https://github.com/Kairose-master/mobile-web3/blob/main/docs/deployments/maroo-testnet.md)에는 소유자 승인 정산 1회와 `NonceAlreadyUsed`로 되돌려진 재사용 1회가 있습니다. 구버전에는 서명 없는 `settle` 함수가 있습니다. 체인에는 남아 있지만 저장소에서 폐기한 버전이므로 사용하거나 자금을 넣지 마세요. 기록된 iOS 앱 간 정산, 레벨 1 적합성 검사, MeshKit 실행은 모두 **구버전 풀** 기준입니다.
+현재 `OkrwConversionPool`은 2026년 12월 31일(KST)에 배포되었고 소스 검증을 마쳤습니다. 파트너별 온체인 소유자 등록을 요구하며 ERC-1271 스마트 지갑 승인을 지원합니다. [배포 기록](https://github.com/Kairose-master/mobile-web3/blob/main/docs/deployments/maroo-testnet.md)에는 보안 강화된 풀에서 등록된 소유자의 정산, `NonceAlreadyUsed`로 거부된 재사용, `OwnerNotRegistered`로 거부된 미등록 소유자 요청이 남아 있습니다.
+
+이전 기본 풀은 EOA 승인만 받았고 소유자 레지스트리가 없었습니다. 12월 30일과 31일의 해당 풀 스크립트 실행은 보안 강화된 풀의 실행 기록과 별개입니다. 폐기된 풀에는 서명 없는 `settle` 함수가 있으므로 사용하거나 자금을 넣지 마세요. 기록된 iOS 앱 간 정산, 레벨 1 적합성 검사, MeshKit 실행은 현재 풀이 아닌 폐기된 풀에서 이루어졌습니다.
 
 ## 읽기 전용 네트워크 확인
 
