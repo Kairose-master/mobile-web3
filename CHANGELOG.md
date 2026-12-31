@@ -24,6 +24,8 @@ Current state of the 0.1.0 prototype. Nothing has been published to npm. The poo
 - npm package metadata and the `typecheck`, `demo:sim`, and `demo:x402-anvil` scripts.
 - `MW3_WALLET_NETWORK=maroo` for `examples/ios/AppB/build.sh`, which builds an MW3 Wallet that signs only for Maroo testnet, chain 4100101. The default is still local Anvil, chain 31337, and other values are refused.
 - English and Korean use-case examples in `examples/use-cases`, separating v1 samples from proposed extensions.
+- Record of a second end-to-end script run on the current Maroo testnet pool, on 2026-12-31: one owner-approved settlement ([transaction](https://explorer-testnet.maroo.io/tx/0x66a74487fb471975edbc554e4575010e752540c134e24b305f2a056650434a3b)) and one refused replay. The iOS apps have not been run on this pool. See the [deployment record](./docs/deployments/maroo-testnet.md#settlement-and-replay-2026-12-31-re-run).
+- npm publishing guide in [`docs/releasing.md`](./docs/releasing.md), and `author`, `homepage`, `bugs` and `sideEffects` fields in the package metadata.
 
 ### Changed
 

@@ -118,7 +118,9 @@ MW3 Wallet을 먼저 열어 주소를 등록한 다음 **MW3 AI Agent**를 여�
 | `pnpm demo:ios` | 로컬 Anvil | 없음 |
 | `pnpm demo:llm-agent` | Maroo 테스트넷 | `--network anvil` 또는 `MW3_NETWORK=anvil` |
 
-**이전 컨트랙트의 과거 기록입니다.** 메인테이너가 Maroo 테스트넷에서 iOS 앱 두 개 사이의 정산을 확인했습니다: [`0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), 블록 22394. 40포인트를 2 tOKRW로 바꾼 이 정산은 [이전 컨트랙트](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), 즉 구버전(서명 없는 settle 포함, 폐기)에서 실행했습니다. 현재 풀에서 iOS 앱으로 정산한 기록은 없습니다. [배포 기록](../../docs/deployments/maroo-testnet.md#ios-app-to-app-settlement-old-contract)을 참고하세요.
+**이전 컨트랙트의 과거 기록입니다.** 메인테이너가 Maroo 테스트넷에서 iOS 앱 두 개 사이의 정산을 확인했습니다: [`0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d`](https://explorer-testnet.maroo.io/tx/0x4ea2aa821d12980fc8a1da3ab7d0ba92fa8d87d053a742fb1230dfa47c44b01d), 블록 22394. 40포인트를 2 tOKRW로 바꾼 이 정산은 [이전 컨트랙트](https://explorer-testnet.maroo.io/address/0x8aFeCa0CE112fc7B142f36A2400073C6D3eAb732), 즉 구버전(서명 없는 settle 포함, 폐기)에서 실행했습니다. [배포 기록](../../docs/deployments/maroo-testnet.md#ios-app-to-app-settlement-old-contract)을 참고하세요.
+
+**현재 풀에서는 스크립트로만 실행했습니다.** 2026-12-31에 이 흐름을 그대로 따르는 스크립트 `pnpm maroo:e2e --points 20`으로 현재 풀에서 20포인트를 0.2 tOKRW로 정산했습니다: [`0x66a74487fb471975edbc554e4575010e752540c134e24b305f2a056650434a3b`](https://explorer-testnet.maroo.io/tx/0x66a74487fb471975edbc554e4575010e752540c134e24b305f2a056650434a3b), 블록 74632. 같은 승인을 다시 제출하자 거부되었습니다. 현재 풀에서 iOS 앱 자체를 실행한 기록은 아직 없습니다. [실행 기록](../../docs/deployments/maroo-testnet.md#settlement-and-replay-2026-12-31-re-run)을 참고하세요.
 
 ## 문제 해결
 

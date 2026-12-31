@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>장 9. 기존 생태계와의 비교: AP2, Safe, GIWA — 모바일 웹3 아키텍처</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <aside class="sidebar">
+  <h1><a href="index.html">모바일 웹3 아키텍처</a></h1>
+  <div class="author">장진우 (Jinu Jang) 지음</div>
+  <div class="tools"><button id="theme-toggle" type="button">다크/라이트 전환</button></div>
+  <input id="search" type="search" placeholder="본문 검색..." aria-label="본문 검색" />
+  <div id="search-results"></div>
+  <nav><a href="index.html" class="">홈 / 목차</a><div class="part-label">제1부 · 문제 정의와 프로토콜 설계</div><a href="ch01.html" class="">1. 에이전트가 남의 앱에서 돈을 쓸 때 생기는 문제</a><a href="ch02.html" class="">2. 모바일 웹3 v1 프로토콜과 상태 머신</a><div class="part-label">제2부 · 암호학적 승인과 보안 제어</div><a href="ch03.html" class="">3. EIP-712 소유자 승인 v1과 서명 통일</a><a href="ch04.html" class="">4. 정보 흐름 통제(IFC)와 정책 엔진</a><div class="part-label">제3부 · 온체인 정산, 에이전트 연동, 모바일 구현</div><a href="ch05.html" class="">5. OkrwConversionPool 컨트랙트와 Maroo 테스트넷 정산</a><a href="ch06.html" class="">6. MCP 서버와 A2A 에이전트 프로토콜 연동</a><a href="ch07.html" class="">7. MeshKit 앱 간 신뢰 계층과 iOS App2App 데모</a><a href="ch08.html" class="">8. 적합성 테스트와 프로토콜 검증 스위트</a><div class="part-label">제4부 · 생태계 비교, 활용 사례, 그리고 남은 과제</div><a href="ch09.html" class="active">9. 기존 생태계와의 비교: AP2, Safe, GIWA</a><a href="ch10.html" class="">10. 확장 활용 사례, 현재의 보안 한계, 그리고 로드맵</a><div class="part-label">부록</div><a href="glossary.html" class="">용어 풀이</a><a href="sources.html" class="">장별 출처</a></nav>
+</aside>
+  <main>
+    <header class="ch-head">
+  <div class="eyebrow">제4부 · 생태계 비교, 활용 사례, 그리고 남은 과제</div>
+  <h2>장 9. 기존 생태계와의 비교: AP2, Safe, GIWA</h2>
+  <p class="kq">Google AP2, Safe 스마트 계정, 두나무 GIWA 체인은 각각 어떤 문제를 풀고 있으며, mobile-web3의 차별점과 보완 관계는 무엇인가?</p>
+</header>
+<article><h3 class='sub'>1. 문제와 직관</h3>
+<p>한 팀이 AI 에이전트에게 포인트 관리를 맡기려 한다고 하자. 회의에서는 곧 세 가지 반론이 나온다. 결제 담당자는 "에이전트 결제라면 AP2가 있다"고 말한다. 지갑 담당자는 "승인은 Safe로 하면 된다"고 하고, 인프라 담당자는 "정산은 국내 친화적인 L2에 올리면 된다"고 한다. 그렇다면 <code>mobile-web3</code>는 왜 필요한가?</p>
+<p>세 반론은 모두 옳지만 서로 다른 질문에 답한다. AP2는 에이전트가 무엇을 사고 지불하도록 허락받았는지를 증명한다. Safe는 한 계정의 권한을 여러 서명자가 어떻게 나누어 행사하는지를 정한다. GIWA는 컨트랙트를 실행하고 결과를 기록할 장소를 제공한다. <code>mobile-web3</code>가 겨냥하는 문제는 그 사이에 있다. 에이전트가 남의 모바일 앱에 있는 포인트의 전환을 요청할 때, 소유자가 정확한 견적 하나에만 서명하게 하는 문제다. 장 1에서 살핀 "요청은 권한이 아니다"라는 원칙이 여기서도 출발점이 된다.</p>
+<p>따라서 비교의 목적은 승자를 고르는 것이 아니다. 각 기술이 맡는 층을 구분하고, 어디에서 결합할 수 있으며 어디가 아직 비어 있는지를 찾는 것이다.</p>
+<h3 class='sub'>2. 설계와 메커니즘</h3>
+<p><b>AP2: 구매 의도와 지불 권한의 증명</b></p>
+<p>AP2 공식 명세 v0.2는 쇼핑 에이전트, 자격 증명 제공자, 판매자, 판매자 결제 처리자, 신뢰 표면이라는 다섯 역할을 둔다. 핵심은 두 위임장이다. Checkout Mandate는 무엇을 사는지를, Payment Mandate는 그 구매의 대금을 지불할 권한을 증명한다. 둘은 판매자가 서명한 Checkout JWT의 해시로 같은 거래에 묶인다. 처리 결과는 각각의 영수증으로 남아 분쟁 때 증거가 된다.[1]</p>
+<p>AP2에는 두 가지 동작 방식이 있다. 사람이 함께 있는 직접 방식에서는 사용자가 확정된 구매 내용을 보고 승인한다. 사람이 없는 자율 방식에서는 사용자가 제약 조건을 담은 열린 위임장에 서명하고, 에이전트가 그 범위 안에서 닫힌 위임장에 자기 키로 서명한다. 카탈로그 API와 같은 상거래 세부 사항은 AP2의 범위 밖이다.</p>
+<p><b>Safe: 계정 권한의 분산</b></p>
+<p>Safe 서명 문서에 따르면 Safe는 트랜잭션 승인에 필요한 서명들을 하나의 <code>bytes</code> 값으로 합쳐 받는다. 서명마다 65바이트의 고정부가 있고, 서명자 주소의 오름차순으로 이어 붙인다. 마지막 바이트는 서명 유형을 나타낸다. 유형이 0이면 컨트랙트 서명이며, 고정부에는 ERC-1271 검증 컨트랙트의 주소와 가변 데이터의 위치가 들어간다. 해시를 미리 승인해 두는 방식은 유형 1이다. 즉 Safe는 임계값을 채울 소유자가 일반 계정인지 컨트랙트인지를 가리지 않고 조합한다.[2]</p>
+<p><b>GIWA: 실행과 정산의 장소</b></p>
+<p>GIWA 공식 문서는 GIWA 체인을 OP 스택 기반의 이더리움 레이어 2로 소개한다. 블록은 1초마다 생성되고, 기존 솔리디티 컨트랙트와 개발 도구를 그대로 쓸 수 있다고 설명한다. 업비트와의 연결과 한국어 문서도 특징으로 내세운다. GIWA가 제공하는 것은 웹3 접근 인프라이지, 특정 포인트 견적을 누가 승인했는지 판단하는 응용 규칙이 아니다.</p>
+<p><b>mobile-web3: 견적 하나에 묶인 승인</b></p>
+<p>mobile-web3 README가 설명하는 흐름은 견적, 확인, 서명, 검증, 정산이다. 파트너가 정확한 견적을 내면 소유자는 앱, 금액, 환율, 수신자, 만료 시각을 묶은 v1 EIP-712 <code>OwnerApproval</code>에 서명한다. 에이전트는 완성된 서명을 전달할 뿐 만들지는 못한다. <code>app2app</code> 패키지가 파트너 앱 인터페이스와 전환 코디네이터를, <code>policy-ifc</code>가 승인과 지출 한도를, <code>web3-settlement</code>가 OKRW 정산을 맡는다.</p>
+<table class='mdtable'><thead><tr><th>기준</th><th>AP2</th><th>Safe</th><th>GIWA</th><th>mobile-web3</th></tr></thead><tbody><tr><td>주된 질문</td><td>이 구매가 허락되었는가</td><td>서명자가 충분한가</td><td>어디서 실행하는가</td><td>이 전환 견적을 승인했는가</td></tr><tr><td>승인 단위</td><td>구매와 지불 위임장</td><td>계정 트랜잭션</td><td>해당 없음</td><td>전환 견적 한 건</td></tr><tr><td>성격</td><td>결제 보안 프로토콜</td><td>스마트 계정</td><td>L2 체인</td><td>App2App 프로토콜과 SDK</td></tr></tbody></table>
+<aside class='sidebox'><div class='box-kicker'>용어 풀이</div><div class='box-title'>같은 말, 다른 위임장</div><p>AP2와 <code>mobile-web3</code>는 모두 위임장이라는 말을 쓰지만 역할이 다르다. AP2의 자율 방식에서 열린 위임장은 사용자가 자리에 없을 때 에이전트가 구매를 확정할 근거가 된다. 사용자는 조건에 서명하고, 에이전트는 그 조건에 맞는 닫힌 위임장에 서명한다.</p><p>반면 <code>mobile-web3</code> v1의 위임장은 에이전트가 요청할 수 있는 한도를 정한다. 건별 금액과 일정 기간의 누적 금액을 제한하지만, 소유자의 건별 승인을 대신하지는 않는다. 한도 안의 요청이라도 견적에 대한 <code>OwnerApproval</code>이 따로 필요하다.</p><p>따라서 AP2의 열린 위임장을 v1 위임장으로 이름만 바꾸어 옮기면 권한의 의미가 달라진다. 두 체계를 연결할 때는 필드 이름보다 "이 서명만으로 돈이 움직일 수 있는가"를 먼저 물어야 한다.</p></aside>
+<p><b>세 축의 조합</b></p>
+<p>위임 승인, 스마트 지갑, L2 정산은 모두 기존 생태계에 있는 아이디어다. <code>mobile-web3</code>가 이들을 발명했다고 말해서는 안 된다. 새로움은 다음 세 축을 한 흐름으로 묶은 데 있다.</p>
+<ol><li>서로 다른 회사의 앱을 전제로 한 모바일 App2App 연동</li><li>정확한 견적에 구속되는 소유자 서명</li><li>앱 포인트와 원화 스테이블코인 사이의 양방향 전환</li></ol>
+<p>장 3에서 다룬 EIP-712 승인은 두 번째 축을 구현한다. 도메인과 견적 해시가 승인을 특정 체인, 컨트랙트, 파트너, 조건에 묶는다.</p>
+<h3 class='sub'>3. 실제 검증 사례</h3>
+<p>먼저 실제로 확인된 범위를 보자. 현재 풀 <code>0x9139Cb912951d7884Cd35c24ddFbeE37EF54C6BF</code>는 Maroo 테스트넷에 배포된 미감사 프로토타입이다. 여기서 소유자가 승인한 정산 한 건이 블록 30403에 기록되었다. 트랜잭션은 <code>0x768fba4f2c836a6d097ad0dfd6c5ddd7a2edca843001db59b30dd1d43d313c13</code>이다. 같은 승인을 다시 제출한 트랜잭션 <code>0xbc1e5327f6bfd08e555a0e865fa0568a6311d97b3013beb19170f3015328b28b</code>는 블록 30405에 포함되었으나 되돌려졌다.</p>
+<p>이 기록은 견적에 구속된 승인이 한 번 정산되고 재사용은 거부되었음을 보여 준다. AP2, Safe, GIWA와의 연동을 증명하지는 않는다. README의 실행 환경에도 세 기술과의 통합 실행 기록은 없다.</p>
+<p>다음은 결합 지점을 설명하기 위한 <b>가상 시나리오</b>다. 사용자가 에이전트에게 공연 표 구매를 맡겼고, 대금 일부를 다른 앱의 포인트로 마련하려 한다.</p>
+<pre class='code'>[가상 흐름: 현재 구현되어 있지 않음]
+1. 판매자      -&gt; 서명된 Checkout 제공
+2. 에이전트    -&gt; 부족액만큼 포인트 전환 견적 요청
+3. 소유자      -&gt; OwnerApproval 서명 (전환 조건)
+4. 소유자      -&gt; AP2 위임장 승인 (구매와 지불)
+5. 정산 계층   -&gt; 전환을 정산하고 결과 확인
+6. 결제 계층   -&gt; 확보한 자금으로 구매 완료</pre>
+<p>3번과 4번은 대상이 다르다. 전환 승인은 포인트를 어떤 조건으로 바꿀지를, AP2 위임장은 그 돈으로 무엇을 살지를 말한다. 전환은 성공했지만 구매가 실패할 수도 있다. 이때 포인트를 되돌릴지, OKRW를 남길지는 어느 한쪽의 명세만으로 정해지지 않는다. 통합 설계자가 별도의 보상 절차를 만들어야 한다.</p>
+<aside class='sidebox'><div class='box-kicker'>심화</div><div class='box-title'>Safe를 소유자로 삼으려면 무엇이 바뀌는가</div><p>일반 계정의 ECDSA 서명은 <code>r</code>, <code>s</code>, <code>v</code>에서 서명자 주소를 복구해 승인서의 소유자와 비교한다. Safe는 컨트랙트이므로 자기 주소에 대응하는 개인 키가 없다. 주소 복구만 하는 검증기는 Safe의 승인을 인정할 수 없다.</p><p>ERC-1271 방식에서는 검증기가 소유자 컨트랙트에 "이 해시와 서명이 유효한가"를 묻는다. 정산 컨트랙트, 파트너 서버, 지갑이 모두 이 경로를 이해해야 한다. 외부 호출이 생기므로 재진입과 가스 사용도 검토해야 하며, 소유자 구성이나 임계값이 바뀌면 같은 서명의 유효성이 달라질 수 있다는 점도 다루어야 한다.</p><p>README는 x402 결제 증명에서 조건부로 ERC-1271을 지원한다고 적는다. 이는 <code>OwnerApproval</code>의 지원을 뜻하지 않는다. 두 경로를 섞어 읽으면 현재 기능을 과대평가하게 된다.</p></aside>
+<h3 class='sub'>4. 다른 장과의 연결</h3>
+<p>장 1은 에이전트의 요청과 소유자의 권한을 분리해야 하는 이유를 설명했다. AP2가 신뢰 표면을 비에이전트 역할로 규정한 것도 같은 문제의식으로 읽을 수 있다. 장 3의 서명 구조는 Safe 연동에서 바꾸어야 할 부분을 보여 준다. 서명 대상인 구조화 데이터는 유지하되, 유효성을 판정하는 방법을 확장하는 일이다. 장 10은 이 장에서 결합 가능하다고 표시한 지점 가운데 무엇이 아직 구현되지 않았는지를 보안 한계와 로드맵으로 정리한다.</p>
+<aside class='sidebox'><div class='box-kicker'>설계 배경</div><div class='box-title'>경쟁표보다 층위표가 유용한 이유</div><p>기능 비교표는 흔히 지원 여부를 동그라미와 가위표로 표시한다. 그러나 AP2에 L2가 없고 GIWA에 구매 위임장이 없다는 사실은 결함이 아니다. 각자 맡은 층이 다르기 때문이다.</p><p>설계 회의에서는 네 가지를 차례로 묻는 편이 낫다. 사용자의 의도는 어떤 데이터로 고정되는가, 그 데이터에 누가 서명하는가, 서명의 유효성은 누가 판정하는가, 결과는 어디에 기록되는가. AP2는 주로 첫째와 둘째에, Safe는 둘째와 셋째에, GIWA는 넷째에 답한다. <code>mobile-web3</code>는 포인트 전환이라는 좁은 영역에서 네 질문을 하나의 흐름으로 잇는다.</p><p>이렇게 보면 교체할 수 있는 부품과 바꾸면 안 되는 불변 조건이 구분된다. 정산 체인은 교체 후보지만, 승인된 조건과 실제 지급이 같아야 한다는 조건은 양보할 수 없다.</p></aside>
+<h3 class='sub'>5. 설계상 한계와 흔한 오해</h3>
+<p><b>"결합할 수 있다"는 "이미 연동된다"가 아니다.</b> 현재 소유자 승인 경로는 ERC-1271을 지원하지 않으므로 Safe를 소유자로 쓸 수 없다. AP2 위임장을 v1 승인으로 변환하는 어댑터도 README에 제시되어 있지 않다.</p>
+<p><b>EVM 호환이 무수정 이전을 보장하지 않는다.</b> GIWA에 솔리디티 컨트랙트를 배포할 수 있다는 점은 출발선일 뿐이다. Maroo의 OKRW는 ERC-20이 아니라 네이티브 가스 코인이며, 현재 정산 구조는 그 특성에 기대고 있다. 다른 체인에서는 정산 자산, 체인 ID, 컨트랙트 주소, 확정성 기준을 다시 정해야 한다.</p>
+<p><b>스마트 계정이 무조건 더 안전하지는 않다.</b> Safe 문서는 컨트랙트 서명의 안전성이 이를 검증하는 컨트랙트의 안전성을 넘지 못한다고 경고한다. secp256k1을 더는 안전하지 않은 것으로 평가하면서, Safe의 안전성도 임계값을 채울 수 있는 소유자들에게 달려 있다고 밝힌다. 이 경고는 ECDSA에 의존하는 <code>OwnerApproval</code>에도 장기적인 검토 과제를 남긴다.</p>
+<p><b>서명은 이해를 증명하지 않는다.</b> 사용자가 불리한 견적에 속아 서명하면 암호학적으로는 유효하다. AP2의 신뢰 표면이든 MW3 Wallet이든, 화면이 서명 데이터에서 직접 만들어져야 하는 이유다.</p>
+<p>끝으로 성숙도를 구분해야 한다. <code>mobile-web3</code>는 가상 파트너를 쓰는 외부 미감사 프로토타입이다. 개념을 비교할 수 있다고 해서 운영 준비도까지 대등한 것은 아니다.</p>
+<h3 class='sub'>6. 핵심 정리</h3>
+<aside class='keybox'><div class='box-kicker'>핵심 정리</div><ul><li>AP2는 구매와 지불의 위임을, Safe는 계정 권한의 분산을, GIWA는 실행과 정산의 장소를 다룬다. 위임 승인, 스마트 지갑, L2 정산은 <code>mobile-web3</code>가 새로 만든 개념이 아니다. 차별점은 타사 모바일 App2App, 견적 구속 소유자 서명, 포인트와 원화 스테이블코인의 양방향 전환을 결합한 데 있다. 세 기술과의 결합은 설계상 가능성이며, 현재 저장소가 검증한 통합 기능이 아니다.</li></ul></aside></article>
+<section class="sources-box">
+  <h3>이 장의 확인 출처</h3>
+  <ul><li><a href="https://github.com/google-agentic-commerce/AP2/blob/main/docs/ap2/specification.md" target="_blank" rel="noopener">Google AP2 공식 명세 (google-agentic-commerce/AP2)</a> — <code>https://github.com/google-agentic-commerce/AP2/blob/main/docs/ap2/specification.md</code></li><li><a href="https://docs.safe.global/advanced/smart-account-signatures" target="_blank" rel="noopener">Safe 스마트 계정 서명 문서</a> — <code>https://docs.safe.global/advanced/smart-account-signatures</code></li><li><a href="https://docs.giwa.io" target="_blank" rel="noopener">GIWA 공식 문서</a> — <code>https://docs.giwa.io</code></li><li><a href="https://github.com/Kairose-master/mobile-web3/blob/c5d25942/README.ko.md" target="_blank" rel="noopener">mobile-web3 README (한국어)</a> — <code>https://github.com/Kairose-master/mobile-web3/blob/c5d25942/README.ko.md</code></li></ul>
+</section>
+<div class="pager"><a href="ch08.html">← 장 8. 적합성 테스트와 프로토콜 검증 스위트</a><a href="ch10.html">장 10. 확장 활용 사례, 현재의 보안 한계, 그리고 로드맵 →</a></div>
+
+    <div class="notice">
+      © 2026 장진우 (Jinu Jang). 이 책은 AI의 도움을 받아 제작하였음. Apache-2.0 오픈소스 프로젝트
+      <a href="https://github.com/Kairose-master/mobile-web3">Kairose-master/mobile-web3</a> (커밋 <code>c5d25942</code>) 기준.
+      법률·규제 자문이 아니며, 본문의 스마트 컨트랙트는 Maroo 테스트넷 프로토타입 기준이다.
+    </div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

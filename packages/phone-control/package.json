@@ -10,11 +10,16 @@
     "ai-agents",
     "allowlist"
   ],
+  "author": "Kairose-master (https://github.com/Kairose-master)",
   "license": "Apache-2.0",
+  "homepage": "https://github.com/Kairose-master/mobile-web3/tree/main/packages/phone-control#readme",
   "repository": {
     "type": "git",
     "url": "https://github.com/Kairose-master/mobile-web3.git",
     "directory": "packages/phone-control"
+  },
+  "bugs": {
+    "url": "https://github.com/Kairose-master/mobile-web3/issues"
   },
   "engines": {
     "node": ">=22.13.0"
@@ -28,6 +33,7 @@
     "access": "public"
   },
   "type": "module",
+  "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

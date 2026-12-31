@@ -11,11 +11,16 @@
     "app2app",
     "stablecoin"
   ],
+  "author": "Kairose-master (https://github.com/Kairose-master)",
   "license": "Apache-2.0",
+  "homepage": "https://github.com/Kairose-master/mobile-web3/tree/main/packages/mcp-server#readme",
   "repository": {
     "type": "git",
     "url": "https://github.com/Kairose-master/mobile-web3.git",
     "directory": "packages/mcp-server"
+  },
+  "bugs": {
+    "url": "https://github.com/Kairose-master/mobile-web3/issues"
   },
   "engines": {
     "node": ">=22.13.0"
@@ -29,6 +34,10 @@
     "access": "public"
   },
   "type": "module",
+  "sideEffects": [
+    "./dist/cli.js",
+    "./dist/owner-signer-cli.js"
+  ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
