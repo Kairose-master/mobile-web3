@@ -2,9 +2,15 @@
 
 # mobile-web3
 
-> Convert in-app points to a KRW stablecoin and back. AI agents request the conversion; only the owner approves it.
+> **AI agents request. Only the owner approves.** An open-source App2App SDK and protocol for owner-approved value transfers, plus standalone x402 v2 native-coin payments.
 
-An open-source App2App SDK where AI agents can only request conversions between in-app points and a KRW stablecoin, and only the owner can approve them. It also includes [x402 v2 native-coin payments](#x402-v2-native-coin-payments), which you can use on their own.
+`mobile-web3` is an open-source TypeScript SDK and the reference implementation of the `mobile-web3-app2app/v1` protocol. It answers one question: how can an AI agent ask for a value transfer when the transfer executes only with a one-time, quote-bound [EIP-712](./docs/spec/v1/SPEC.md#5-eip-712-typed-data-and-domain-separation) approval signed by the owner? The agent never holds the owner's key, cannot change the signed terms, and cannot reuse an approval. The same repository includes [x402 v2 native-coin payments](#x402-v2-native-coin-payments), which work on their own on any EVM chain.
+
+**Core vs. included reference implementation**
+
+- **Reusable core.** The request → quote → owner approval → settlement → receipt flow, the standalone [v1 specification](./docs/spec/v1/SPEC.md) ([OpenAPI](./docs/spec/v1/openapi.yaml), [JSON Schemas](./docs/spec/v1/schemas/)), the [`policy-ifc`](./packages/policy-ifc/README.md) approval and policy engine, and the transport bindings (MCP, A2A, [MeshKit](./examples/meshkit/)) do not depend on a single app. Another points program plugs in through the [`PartnerValueApp`](./packages/app2app/README.md) interface, and settlement sits behind a swappable settler interface (`OkrwPoolSettler`) with in-memory, local Anvil and Maroo testnet implementations. Discussion drafts that map the same approval pattern to A2A, AP2 and MCP are in [docs/spec/extensions](./docs/spec/extensions/README.md).
+- **Included reference implementation (default profile).** The runnable code in this repository ships one end-to-end profile: **in-app points ↔ OKRW**, where OKRW is a KRW-denominated native coin on Maroo. The [`OkrwConversionPool`](./contracts/src/OkrwConversionPool.sol) contract, MCP server, A2A binding, iOS demos and tests all run on this profile. KRW/OKRW is the included reference implementation that exercises the flow end to end.
+- **Current scope, stated plainly.** The v1 message format covers points ↔ OKRW only: settlement in ERC-20 tokens or other stablecoins is not implemented, and the included x402 flow is native-coin only. Other assets would be new profiles built on this pattern, not a switch in this version. See [honest limitations](#honest-limitations).
 
 This is an independent prototype with fictional partner apps and no real funds. It is not affiliated with Maroo. See [what runs where](#what-runs-where).
 

@@ -2,9 +2,15 @@
 
 # mobile-web3
 
-> 应用内积分与韩元稳定币可以双向兑换。AI 智能体发起兑换请求，只有所有者可以批准。
+> **AI 智能体只发起请求，只有所有者可以批准。** 开源的 App2App SDK 与协议，用于所有者批准的价值转移，并附带可独立使用的 x402 v2 原生币支付。
 
-这是一个开源的 App2App SDK。AI 智能体只能请求在应用内积分与韩元稳定币之间兑换，只有所有者可以批准请求。SDK 还包含可独立使用的 [x402 v2 原生币支付](#x402-v2-原生币支付)。
+`mobile-web3` 是一个开源 TypeScript SDK，也是 `mobile-web3-app2app/v1` 协议的参考实现。它回答一个问题：如何让 AI 智能体只能发起价值转移请求，而转移只有在所有者签署一次性、绑定报价的 [EIP-712](./docs/spec/v1/SPEC.md#5-eip-712-typed-data-and-domain-separation) 批准后才执行？智能体不持有所有者的密钥，不能修改已签署的条件，也不能重复使用批准。同一仓库还包含可在任意 EVM 链上独立使用的 [x402 v2 原生币支付](#x402-v2-原生币支付)。
+
+**核心与随附的参考实现**
+
+- **可复用的核心。** 请求 → 报价 → 所有者批准 → 结算 → 收据的流程、独立的 [v1 规范](./docs/spec/v1/SPEC.md)（[OpenAPI](./docs/spec/v1/openapi.yaml)、[JSON Schema](./docs/spec/v1/schemas/)）、[`policy-ifc`](./packages/policy-ifc/README.md) 的批准与策略引擎，以及传输绑定（MCP、A2A、[MeshKit](./examples/meshkit/)）都不依赖某一个应用。其他积分项目通过 [`PartnerValueApp`](./packages/app2app/README.md) 接口接入，结算位于可替换的结算接口（`OkrwPoolSettler`）之后，提供内存、本地 Anvil 与 Maroo 测试网实现。将该批准模式对应到 A2A、AP2、MCP 的讨论草案见 [docs/spec/extensions](./docs/spec/extensions/README.md)。
+- **随附的参考实现（默认配置）。** 本仓库中可运行的代码提供一条端到端配置：**应用内积分 ↔ OKRW**，其中 OKRW 是 Maroo 上以韩元计价的原生币。[`OkrwConversionPool`](./contracts/src/OkrwConversionPool.sol) 合约、MCP 服务器、A2A 绑定、iOS 演示和测试都在这一配置上运行。KRW/OKRW 是完整跑通流程的随附参考实现。
+- **当前范围。** v1 消息格式只覆盖积分 ↔ OKRW：尚未实现 ERC-20 代币或其他稳定币的结算，随附的 x402 流程也仅支持原生币。其他资产需要在这一模式之上新增配置，而不是本版本中的一个开关。参见[已知限制](#已知限制)。
 
 这是一个独立原型，使用虚构的合作方应用，不涉及真实资金，与 Maroo 无关联。参见[各环境运行的功能](#各环境运行的功能)。
 
