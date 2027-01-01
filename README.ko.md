@@ -2,9 +2,15 @@
 
 # mobile-web3
 
-> 앱 포인트를 원화 스테이블코인으로, 다시 포인트로 전환합니다. AI 에이전트는 전환을 요청하고, 승인은 소유자만 합니다.
+> **AI 에이전트는 요청만, 승인은 소유자만.** 오너 승인 기반 가치 이전을 위한 오픈소스 App2App SDK·프로토콜과, 단독으로도 쓸 수 있는 x402 v2 네이티브 코인 결제.
 
-AI 에이전트는 앱 포인트와 원화 스테이블코인 간 전환을 요청만 할 수 있고, 승인은 소유자만 할 수 있는 오픈소스 App2App SDK입니다. 단독으로도 쓸 수 있는 [x402 v2 네이티브 코인 결제](#x402-v2-네이티브-코인-결제)도 포함합니다.
+`mobile-web3`는 오픈소스 TypeScript SDK이자 `mobile-web3-app2app/v1` 프로토콜의 레퍼런스 구현입니다. 질문은 하나입니다. AI 에이전트가 가치 이전을 요청하되, 실행은 소유자가 서명한 1회용·견적 바인딩 [EIP-712](./docs/spec/v1/SPEC.md#5-eip-712-typed-data-and-domain-separation) 승인이 있을 때만 일어나게 하려면? 에이전트는 소유자의 키를 갖지 못하고, 서명된 조건을 바꿀 수 없고, 승인을 재사용할 수 없습니다. 같은 저장소에 모든 EVM 체인에서 단독으로 동작하는 [x402 v2 네이티브 코인 결제](#x402-v2-네이티브-코인-결제)도 포함합니다.
+
+**핵심과 포함된 레퍼런스 구현**
+
+- **재사용 가능한 핵심.** 요청 → 견적 → 소유자 승인 → 정산 → 영수증 흐름, 독립된 [v1 명세](./docs/spec/v1/SPEC.md)([OpenAPI](./docs/spec/v1/openapi.yaml), [JSON Schema](./docs/spec/v1/schemas/)), [`policy-ifc`](./packages/policy-ifc/README.md)의 승인·정책 엔진, 전송 바인딩(MCP, A2A, [MeshKit](./examples/meshkit/))은 특정 앱에 묶여 있지 않습니다. 다른 포인트 프로그램은 [`PartnerValueApp`](./packages/app2app/README.md) 인터페이스로 연결하고, 정산은 인메모리·로컬 Anvil·Maroo 테스트넷 구현을 가진 교체 가능한 정산 인터페이스(`OkrwPoolSettler`) 뒤에 있습니다. 같은 승인 패턴을 A2A, AP2, MCP에 대응시키는 논의 초안은 [docs/spec/extensions](./docs/spec/extensions/README.md)에 있습니다.
+- **포함된 레퍼런스 구현(기본 프로필).** 이 저장소에서 실제로 실행되는 코드는 **앱 포인트 ↔ OKRW**라는 한 가지 프로필을 끝까지 제공합니다. OKRW는 Maroo의 원화 표시 네이티브 코인입니다. [`OkrwConversionPool`](./contracts/src/OkrwConversionPool.sol) 컨트랙트, MCP 서버, A2A 바인딩, iOS 데모와 테스트가 모두 이 프로필에서 동작합니다. KRW/OKRW는 흐름을 끝까지 검증하는 포함된 레퍼런스 구현입니다.
+- **현재 범위.** v1 메시지 형식은 포인트 ↔ OKRW만 다룹니다. ERC-20 토큰이나 다른 스테이블코인으로의 정산은 구현되어 있지 않으며, 포함된 x402 흐름도 네이티브 코인 전용입니다. 다른 자산은 이 버전의 스위치가 아니라 이 패턴 위에 올리는 새 프로필이 필요합니다. [한계](#한계)를 참고하세요.
 
 가상 파트너 앱을 사용하는 독립 프로토타입이며 실제 자금은 오가지 않습니다. Maroo와 제휴 관계가 없습니다. 자세한 내용은 [실행 환경](#실행-환경)을 참고하세요.
 
